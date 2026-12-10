@@ -18,6 +18,14 @@ export function altitudeThreshold(body: PlanetBody): number {
   return body === "Mercury" || body === "Venus" ? 5 : 10;
 }
 
+export function emptyPlanetReport(now: number, message = "Gezegen raporu hesaplanıyor."): PlanetReport {
+  return {
+    tonight: { start: now, end: now, status: "normal", message },
+    bodies: bodies.map(body => emptyObservation(body, message)),
+    current: []
+  };
+}
+
 export function buildPlanetReport(location: LocationInfo, now: number): PlanetReport {
   const observer = makeObserver(location);
   const tonight = tonightWindow(location, now);

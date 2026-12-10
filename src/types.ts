@@ -154,6 +154,24 @@ export interface WorkerFailure {
 
 export type WorkerResponse = WorkerSuccess | WorkerFailure;
 
+export interface PlanetWorkerRequest {
+  type: "build";
+  location: LocationInfo;
+  now: number;
+}
+
+export interface PlanetWorkerSuccess {
+  type: "success";
+  report: PlanetReport;
+}
+
+export interface PlanetWorkerFailure {
+  type: "error";
+  message: string;
+}
+
+export type PlanetWorkerResponse = PlanetWorkerSuccess | PlanetWorkerFailure;
+
 export interface TonightWindow {
   start: number;
   end: number;

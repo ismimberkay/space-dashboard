@@ -13,6 +13,18 @@ export default defineConfig({
   worker: {
     format: "es"
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("astronomy-engine") || id.includes("satellite.js")) return "astro";
+          if (id.includes("@ui-sdk")) return "ui-sdk";
+          if (id.includes("node_modules/react") || id.includes("node_modules/react-dom")) return "react";
+          return undefined;
+        }
+      }
+    }
+  },
   server: {
     proxy: {
       "/celestrak": {

@@ -22,7 +22,9 @@ export const glossary = {
   utcMode:
     "Tüm saatleri yerel saat diliminiz yerine UTC (eş güdümlü evrensel zaman) olarak gösterir. Uluslararası kaynaklarla karşılaştırma yaparken kullanışlıdır.",
   nightVision:
-    "Karanlığa uyum sağlamış gözünüzü bozmamak için arayüzü kırmızı tonlara geçirir. Teleskop başındayken kullanılır."
+    "Karanlığa uyum sağlamış gözünüzü bozmamak için arayüzü kırmızı tonlara geçirir. Teleskop başındayken kullanılır.",
+  issNotification:
+    "İzin verirseniz, bir sonraki görünür ISS geçişinden 10 dakika önce tarayıcı bildirimi gönderilir. Bildirim yalnızca bu sekme açıkken çalışır."
 } as const;
 
 export type GlossaryKey = keyof typeof glossary;

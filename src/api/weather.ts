@@ -49,7 +49,7 @@ function cacheKey(location: LocationInfo): string {
   return `space-dashboard.weather.${location.latitude.toFixed(2)}.${location.longitude.toFixed(2)}.v1`;
 }
 
-function parseWeather(value: unknown): WeatherData {
+export function parseWeather(value: unknown): WeatherData {
   if (!isRecord(value) || !isRecord(value.hourly)) {
     throw new Error("Open-Meteo yanıtı beklenen biçimde değil.");
   }

@@ -1,6 +1,8 @@
+import { memo } from "react";
 import { isExactLaunchPrecision } from "@/api/launches";
 import { glossary } from "@/content/glossary";
 import type { IssPass, LaunchItem, OmmRecord, PlanetReport, WeatherData } from "@/types";
+import { cloudCoverNear, findMoon } from "@/utils/summary";
 import { formatCloud, formatCountdown } from "@/utils/format";
 import { formatDateTime, formatTime } from "@/utils/time";
 import { InfoTooltip } from "./InfoTooltip";
@@ -18,14 +20,14 @@ interface Props {
   simpleMode: boolean;
 }
 
-export function SummaryPanel({ launches, weather, timezone, omm, planets, visibleIssPasses, issLoading, now, simpleMode }: Props) {
+export const SummaryPanel = memo(function SummaryPanel({ launches, weather, timezone, omm, planets, visibleIssPasses, issLoading, now, simpleMode }: Props) {
   const nextLaunch = launches.find(item => item.net && Date.parse(item.net) > now);
   const nextLaunchTime = nextLaunch?.net ? Date.parse(nextLaunch.net) : null;
   const nextLaunchExact = nextLaunch ? isExactLaunchPrecision(nextLaunch.netPrecision) : false;
   const observable = planets.bodies.filter(item => item.observable).map(item => item.body);
-  const cloud = weather?.hours.find(item => item.time > now)?.cloudCover ?? null;
+  const cloud = cloudCoverNear(weather, now);
   const nextIss = visibleIssPasses.find(pass => pass.end > now) ?? null;
-  const moon = planets.bodies.find(body => body.illuminatedPercent !== undefined);
+  const moon = findMoon(planets);
 
   return (
     <InstrumentPanel className={simpleMode ? "summary summary-simple" : "summary"} aria-labelledby="summary-title">
@@ -99,4 +101,4 @@ export function SummaryPanel({ launches, weather, timezone, omm, planets, visibl
       )}
     </InstrumentPanel>
   );
-}
+});

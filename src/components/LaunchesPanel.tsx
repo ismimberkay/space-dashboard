@@ -85,11 +85,20 @@ const LaunchRefreshButton = memo(function LaunchRefreshButton({
   const [now, setNow] = useState(Date.now());
   useInterval(() => setNow(Date.now()), 30000);
   const retryActive = typeof retryAt === "number" && retryAt > now;
-  const refreshCoolingDown = fetchedAt !== null && now - fetchedAt < 30 * 60 * 1000;
+  const cooldownEndsAt = fetchedAt !== null ? fetchedAt + 30 * 60 * 1000 : null;
+  const refreshCoolingDown = cooldownEndsAt !== null && now < cooldownEndsAt;
+  const minutesLeft = refreshCoolingDown && cooldownEndsAt !== null
+    ? Math.max(1, Math.ceil((cooldownEndsAt - now) / 60000))
+    : 0;
+  const title = retryActive
+    ? "Servis geçici olarak sınırlandı; birazdan tekrar deneyin."
+    : refreshCoolingDown
+      ? `Veri 30 dakikada bir yenilenir. ${minutesLeft} dk sonra tekrar yenileyebilirsiniz.`
+      : "Fırlatma verisini yeniden çek";
 
   return (
-    <GlassButton size="sm" onClick={refresh} disabled={loading || retryActive || refreshCoolingDown}>
-      Yenile
+    <GlassButton size="sm" onClick={refresh} disabled={loading || retryActive || refreshCoolingDown} title={title}>
+      {refreshCoolingDown ? `Yenile (${minutesLeft} dk)` : "Yenile"}
     </GlassButton>
   );
 });

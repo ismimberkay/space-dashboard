@@ -27,7 +27,7 @@ export async function resolveTimezone(
   source: "geolocation" | "manual",
   options: LocationFetchOptions = {}
 ): Promise<LocationInfo> {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&hourly=cloud_cover&timezone=auto&timeformat=unixtime&forecast_days=1`;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&timezone=auto&forecast_days=1`;
   const raw = await fetchJson(url, options);
   if (!isRecord(raw)) {
     throw new Error("Open-Meteo timezone yanıtı beklenen biçimde değil.");

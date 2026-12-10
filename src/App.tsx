@@ -4,11 +4,11 @@ import { fetchIssOmm } from "./api/omm";
 import { fetchWeather } from "./api/weather";
 import { Dashboard } from "./components/Dashboard";
 import { SpaceBackdrop } from "./components/SpaceBackdrop";
+import { PreferencesProvider, usePreferences } from "./context/PreferencesContext";
 import { useLocalStorage } from "./hooks/useLocalStorage";
-import { useSystemTheme } from "./hooks/useSystemTheme";
-import type { CachedResult, LaunchData, LocationInfo, OmmRecord, ThemePreference, WeatherData } from "./types";
-import { booleanValue, isRecord, numberValue, stringValue } from "./utils/guards";
-import { appThemeClass, resolveTheme } from "./utils/theme";
+import type { CachedResult, LaunchData, LocationInfo, OmmRecord, WeatherData } from "./types";
+import { isRecord, numberValue, stringValue } from "./utils/guards";
+import { appThemeClass } from "./utils/theme";
 import { safeTimezone } from "./utils/time";
 
 const defaultLocation: LocationInfo = {
@@ -37,27 +37,17 @@ function isLocationInfo(value: unknown): value is LocationInfo {
   );
 }
 
-function isBoolean(value: unknown): value is boolean {
-  return booleanValue(value) !== null;
-}
-
-function isThemePreference(value: unknown): value is ThemePreference {
-  return value === "system" || value === "light" || value === "dark";
-}
-
-function isString(value: unknown): value is string {
-  return typeof value === "string";
-}
-
 export default function App() {
+  return (
+    <PreferencesProvider>
+      <AppContent />
+    </PreferencesProvider>
+  );
+}
+
+function AppContent() {
+  const { utcMode, nightVision, resolvedTheme } = usePreferences();
   const [location, setLocation] = useLocalStorage<LocationInfo>("space-dashboard.location", defaultLocation, isLocationInfo);
-  const [utcMode, setUtcMode] = useLocalStorage<boolean>("space-dashboard.utcMode", false, isBoolean);
-  const [nightVision, setNightVision] = useLocalStorage<boolean>("space-dashboard.nightVision", false, isBoolean);
-  const [simpleMode, setSimpleMode] = useLocalStorage<boolean>("space-dashboard.simpleMode", false, isBoolean);
-  const [themePreference, setThemePreference] = useLocalStorage<ThemePreference>("space-dashboard.theme", "system", isThemePreference);
-  const [deepSeekApiKey, setDeepSeekApiKey] = useLocalStorage<string>("space-dashboard.deepseekApiKey", "", isString);
-  const systemTheme = useSystemTheme();
-  const resolvedTheme = resolveTheme(themePreference, systemTheme);
 
   const [launches, setLaunches] = useState<CachedResult<LaunchData>>({ data: null, fetchedAt: null, fromCache: false, stale: false, error: null });
   const [omm, setOmm] = useState<CachedResult<OmmRecord>>({ data: null, fetchedAt: null, fromCache: false, stale: false, error: null });
@@ -132,17 +122,6 @@ export default function App() {
         <Dashboard
           location={location}
           setLocation={setLocation}
-          utcMode={utcMode}
-          setUtcMode={setUtcMode}
-          nightVision={nightVision}
-          setNightVision={setNightVision}
-          simpleMode={simpleMode}
-          setSimpleMode={setSimpleMode}
-          themePreference={themePreference}
-          setThemePreference={setThemePreference}
-          resolvedTheme={resolvedTheme}
-          deepSeekApiKey={deepSeekApiKey}
-          setDeepSeekApiKey={setDeepSeekApiKey}
           displayTimezone={displayTimezone}
           launches={launches}
           omm={omm}

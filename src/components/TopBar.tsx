@@ -1,7 +1,9 @@
 import { memo, useState } from "react";
 import { glossary } from "@/content/glossary";
+import { cycleThemePreference } from "@/context/preferences";
+import { usePreferences } from "@/context/PreferencesContext";
 import { useInterval } from "@/hooks/useInterval";
-import type { LocationInfo, ThemePreference } from "@/types";
+import type { LocationInfo } from "@/types";
 import { formatTime } from "@/utils/time";
 import { InfoTooltip } from "./InfoTooltip";
 import { LiteSwitch } from "./LiteSwitch";
@@ -10,13 +12,6 @@ import { TutorialDialog } from "./TutorialDialog";
 interface Props {
   location: LocationInfo;
   timezone: string;
-  utcMode: boolean;
-  setUtcMode: (value: boolean) => void;
-  simpleMode: boolean;
-  setSimpleMode: (value: boolean) => void;
-  themePreference: ThemePreference;
-  setThemePreference: (value: ThemePreference) => void;
-  resolvedTheme: "light" | "dark";
 }
 
 // Saniyelik saat yalnızca bu küçük bileşeni yeniden render eder; başlık,
@@ -33,20 +28,9 @@ const Clock = memo(function Clock({ timezone }: { timezone: string }) {
   );
 });
 
-export const TopBar = memo(function TopBar({
-  location,
-  timezone,
-  utcMode,
-  setUtcMode,
-  simpleMode,
-  setSimpleMode,
-  themePreference,
-  setThemePreference,
-  resolvedTheme
-}: Props) {
-  const cycleTheme = () => {
-    setThemePreference(themePreference === "system" ? "dark" : themePreference === "dark" ? "light" : "system");
-  };
+export const TopBar = memo(function TopBar({ location, timezone }: Props) {
+  const { utcMode, setUtcMode, simpleMode, setSimpleMode, themePreference, setThemePreference, resolvedTheme } = usePreferences();
+  const cycleTheme = () => setThemePreference(cycleThemePreference(themePreference));
   const themeLabel = themePreference === "system" ? `Sistem (${resolvedTheme === "dark" ? "koyu" : "açık"})` : themePreference === "dark" ? "Koyu" : "Açık";
 
   return (

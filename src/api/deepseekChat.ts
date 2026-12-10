@@ -86,11 +86,11 @@ function buildMessages(
   mode: ChatAnswerMode,
   verificationResults: SearchResult[]
 ): Array<{ role: "system" | "user" | "assistant"; content: string }> {
-  const recentHistory = history.slice(-6).map(message => ({ role: message.role, content: message.content }));
+  const recentHistory = history.slice(-6).map(message => ({ role: message.role, content: limitText(message.content, 2400) }));
   const contextText = serializeContext(context);
   const verificationText = verificationResults.length === 0
     ? "Web doğrulama sonucu yok veya arama başarısız. Site verisini ana kaynak kabul et; doğrulama yapıldığını iddia etme ve yanıtın web ile kontrol edilemediğini kullanıcıya kısaca belirt."
-    : verificationResults.map((item, index) => `${index + 1}. ${item.title}\n${item.url}\n${item.snippet}`).join("\n\n");
+    : verificationResults.map((item, index) => `${index + 1}. ${limitText(item.title, 200)}\n${limitText(item.url, 500)}\n${limitText(item.snippet, 1200)}`).join("\n\n");
 
   return [
     {
@@ -113,7 +113,7 @@ function buildMessages(
   ];
 }
 
-function serializeContext(context: DashboardContextData): string {
+export function serializeContext(context: DashboardContextData): string {
   const launches = context.upcomingLaunches.slice(0, 8).map(item => ({
     name: item.name,
     provider: item.provider,
@@ -150,7 +150,13 @@ function serializeContext(context: DashboardContextData): string {
 
   return JSON.stringify({
     generatedAt: new Date(context.generatedAt).toISOString(),
-    location: context.location,
+    location: {
+      name: limitText(context.location.name, 160),
+      latitude: context.location.latitude,
+      longitude: context.location.longitude,
+      elevationMeters: context.location.elevationMeters,
+      source: context.location.source
+    },
     timezone: context.timezone,
     upcomingLaunches: launches,
     visibleIssPasses: visibleIss,
@@ -210,6 +216,10 @@ function extractAssistantMessage(value: unknown): string {
     throw new Error("DeepSeek boş yanıt döndürdü.");
   }
   return content.trim();
+}
+
+function limitText(value: string, maxLength: number): string {
+  return value.length <= maxLength ? value : `${value.slice(0, maxLength - 1)}…`;
 }
 
 function stringValue(value: unknown): string | null {

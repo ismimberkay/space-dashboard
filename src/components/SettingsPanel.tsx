@@ -1,33 +1,45 @@
-import type { ThemePreference } from "@/types";
+import { memo } from "react";
+import type { IssPass, ThemePreference } from "@/types";
 import { glossary } from "@/content/glossary";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { usePreferences } from "@/context/PreferencesContext";
+import { useIssNotifications, type NotificationPermissionState } from "@/hooks/useIssNotifications";
 import { InstrumentPanel } from "./InstrumentPanel";
 import { InfoTooltip } from "./InfoTooltip";
 import { LiteSwitch } from "./LiteSwitch";
 
 interface Props {
-  simpleMode: boolean;
-  setSimpleMode: (value: boolean) => void;
-  themePreference: ThemePreference;
-  setThemePreference: (value: ThemePreference) => void;
-  nightVision: boolean;
-  setNightVision: (value: boolean) => void;
-  deepSeekApiKey: string;
-  setDeepSeekApiKey: (value: string) => void;
-  chatReady: boolean;
+  visibleIssPasses: IssPass[];
+  timezone: string;
 }
 
-export function SettingsPanel({
-  simpleMode,
-  setSimpleMode,
-  themePreference,
-  setThemePreference,
-  nightVision,
-  setNightVision,
-  deepSeekApiKey,
-  setDeepSeekApiKey,
-  chatReady
-}: Props) {
+export function notificationStatusText(permission: NotificationPermissionState): string {
+  switch (permission) {
+    case "granted":
+      return "Bildirim açık. Bir sonraki görünür geçişten 10 dakika önce haber verilir.";
+    case "denied":
+      return "Bildirim engellendi. Tarayıcı site ayarlarından izin verebilirsiniz.";
+    case "unsupported":
+      return "Bu tarayıcı bildirim desteklemiyor.";
+    default:
+      return "Bildirim kapalı. İzin verirseniz geçiş öncesi hatırlatılır.";
+  }
+}
+
+export const SettingsPanel = memo(function SettingsPanel({ visibleIssPasses, timezone }: Props) {
+  const {
+    simpleMode,
+    setSimpleMode,
+    themePreference,
+    setThemePreference,
+    nightVision,
+    setNightVision,
+    deepSeekApiKey,
+    setDeepSeekApiKey
+  } = usePreferences();
+  const chatReady = deepSeekApiKey.trim().length > 0;
+  const { permission, requestPermission } = useIssNotifications(visibleIssPasses, timezone);
+
   return (
     <InstrumentPanel className="settings-panel" aria-labelledby="settings-title">
       <div className="panel-title">
@@ -63,6 +75,14 @@ export function SettingsPanel({
             <LiteSwitch label="Gece görüşü" checked={nightVision} onChange={setNightVision} />
             <InfoTooltip content={glossary.nightVision} />
           </div>
+          <div className="mt-2 settings-row">
+            <span className="muted text-sm">ISS geçiş bildirimi</span>
+            <InfoTooltip content={glossary.issNotification} />
+          </div>
+          <p className="muted text-sm">{notificationStatusText(permission)}</p>
+          {permission === "default" && (
+            <GlassButton size="sm" onClick={() => { void requestPermission(); }}>Bildirime izin ver</GlassButton>
+          )}
         </div>
 
         <div className="settings-block settings-api-block">
@@ -78,7 +98,7 @@ export function SettingsPanel({
             />
           </label>
           <p className="muted text-sm">
-            Anahtar yalnızca bu tarayıcıda localStorage içinde saklanır, koda gömülmez.
+            Anahtar yalnızca bu sekmenin sessionStorage alanında şifresiz tutulur ve sekme kapanınca silinir. Bu cihaz ortak kullanılıyorsa anahtarı girmeyin.
           </p>
           <div className="settings-row mt-2">
             <span className={chatReady ? "status-pill good" : "status-pill low"}>
@@ -92,4 +112,4 @@ export function SettingsPanel({
       </div>
     </InstrumentPanel>
   );
-}
+});

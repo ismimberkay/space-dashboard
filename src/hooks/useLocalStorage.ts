@@ -2,25 +2,38 @@ import { useCallback, useEffect, useState } from "react";
 
 export type LocalStorageGuard<T> = (value: unknown) => value is T;
 
+interface StoredState<T> {
+  key: string;
+  value: T;
+}
+
 export function useLocalStorage<T>(key: string, initial: T, guard?: LocalStorageGuard<T>): [T, (value: T) => void] {
-  const [state, setState] = useState<T>(() => readInitialValue(key, initial, guard));
+  const [state, setState] = useState<StoredState<T>>(() => ({ key, value: readInitialValue(key, initial, guard) }));
+
+  // Key render sırasında değişirse state'i aynı render içinde sıfırla. Effect ile
+  // yapılsaydı yazma effect'i eski değeri yeni key'e bir kez yazardı.
+  if (state.key !== key) {
+    setState({ key, value: readInitialValue(key, initial, guard) });
+  }
+
+  const value = state.key === key ? state.value : readInitialValue(key, initial, guard);
 
   useEffect(() => {
     try {
-      localStorage.setItem(key, JSON.stringify(state));
+      localStorage.setItem(key, JSON.stringify(value));
     } catch {
       // Storage may be disabled or full; React state remains the source of truth.
     }
-  }, [key, state]);
+  }, [key, value]);
 
-  const setValue = useCallback((value: T) => {
-    setState(value);
-  }, []);
+  const setValue = useCallback((next: T) => {
+    setState({ key, value: next });
+  }, [key]);
 
-  return [state, setValue];
+  return [value, setValue];
 }
 
-function readInitialValue<T>(key: string, initial: T, guard?: LocalStorageGuard<T>): T {
+export function readInitialValue<T>(key: string, initial: T, guard?: LocalStorageGuard<T>): T {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) {

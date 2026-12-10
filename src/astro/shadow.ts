@@ -1,6 +1,7 @@
 import * as Astronomy from "astronomy-engine";
 
 const earthRadiusKm = 6378.137;
+const sunRadiusKm = 695700;
 const auKm = 149597870.7;
 
 export interface CartesianKilometers {
@@ -15,33 +16,79 @@ export interface UnitVector3 {
   readonly z: number;
 }
 
-export function sunDirectionEquatorOfDate(time: number): UnitVector3 {
+export interface SunGeometry {
+  readonly direction: UnitVector3;
+  readonly distanceKm: number;
+}
+
+export type ShadowState = "sunlit" | "penumbra" | "umbra";
+
+export function sunGeometryEquatorOfDate(time: number): SunGeometry {
   const date = new Date(time);
   const sunJ2000 = Astronomy.GeoVector(Astronomy.Body.Sun, date, true);
   const rotation = Astronomy.Rotation_EQJ_EQD(date);
   const sunOfDate = Astronomy.RotateVector(rotation, sunJ2000);
-  return normalize({
+  const vector = {
     x: sunOfDate.x * auKm,
     y: sunOfDate.y * auKm,
     z: sunOfDate.z * auKm
-  });
+  };
+  return { direction: normalize(vector), distanceKm: magnitude(vector) };
+}
+
+export function sunDirectionEquatorOfDate(time: number): UnitVector3 {
+  return sunGeometryEquatorOfDate(time).direction;
+}
+
+export function umbraRadiusKm(behindEarthKm: number, sunDistanceKm: number): number {
+  const halfAngle = Math.asin(clampUnit((sunRadiusKm - earthRadiusKm) / sunDistanceKm));
+  return earthRadiusKm - behindEarthKm * Math.tan(halfAngle);
+}
+
+export function penumbraRadiusKm(behindEarthKm: number, sunDistanceKm: number): number {
+  const halfAngle = Math.asin(clampUnit((sunRadiusKm + earthRadiusKm) / sunDistanceKm));
+  return earthRadiusKm + behindEarthKm * Math.tan(halfAngle);
+}
+
+export function shadowStateFor(
+  satelliteEciKm: CartesianKilometers,
+  sun: SunGeometry
+): ShadowState {
+  const projection = dot(satelliteEciKm, sun.direction);
+
+  if (projection > 0) {
+    return "sunlit";
+  }
+
+  const behindEarthKm = -projection;
+  const perpendicular = {
+    x: satelliteEciKm.x - projection * sun.direction.x,
+    y: satelliteEciKm.y - projection * sun.direction.y,
+    z: satelliteEciKm.z - projection * sun.direction.z
+  };
+  const distance = magnitude(perpendicular);
+
+  if (distance < umbraRadiusKm(behindEarthKm, sun.distanceKm)) {
+    return "umbra";
+  }
+
+  if (distance < penumbraRadiusKm(behindEarthKm, sun.distanceKm)) {
+    return "penumbra";
+  }
+
+  return "sunlit";
+}
+
+export function earthShadowState(time: number, satelliteEciKm: CartesianKilometers): ShadowState {
+  return shadowStateFor(satelliteEciKm, sunGeometryEquatorOfDate(time));
 }
 
 export function isInEarthShadow(time: number, satelliteEciKm: CartesianKilometers): boolean {
-  const sun = sunDirectionEquatorOfDate(time);
-  const projection = dot(satelliteEciKm, sun);
+  return earthShadowState(time, satelliteEciKm) === "umbra";
+}
 
-  if (projection > 0) {
-    return false;
-  }
-
-  const closest = {
-    x: satelliteEciKm.x - projection * sun.x,
-    y: satelliteEciKm.y - projection * sun.y,
-    z: satelliteEciKm.z - projection * sun.z
-  };
-
-  return magnitude(closest) < earthRadiusKm;
+function clampUnit(value: number): number {
+  return Math.min(1, Math.max(-1, value));
 }
 
 function normalize(vector: CartesianKilometers): UnitVector3 {

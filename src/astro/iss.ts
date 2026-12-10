@@ -6,7 +6,7 @@ import { isInEarthShadow } from "./shadow";
 import { compassDirection } from "../utils/direction";
 
 const stepMs = 30000;
-const coarseStepMs = 60000;
+export const issCoarseStepMs = 45000;
 const minElevation = 10;
 
 interface LookResult {
@@ -16,7 +16,7 @@ interface LookResult {
 }
 
 export function predictIssPasses(omm: OmmRecord, location: LocationInfo, weather: WeatherData | null, now: number): IssPass[] {
-  const satrec = satellite.json2satrec(omm as satellite.OMMJsonObjectV3);
+  const satrec = satrecFor(omm);
   const end = now + 7 * 86400000;
   const passes: IssPass[] = [];
   let current: number[] = [];
@@ -25,7 +25,7 @@ export function predictIssPasses(omm: OmmRecord, location: LocationInfo, weather
   // Kaba tarama: yalnızca yükseklik hesaplanır. Güneş ve gölge kontrolleri
   // sadece ufkun üstündeki aday geçişlerde yapılır. Bu, eski 20.160 tam
   // hesaplamayı yaklaşık 10.080 hafif hesaplamaya indirir.
-  for (let time = now; time <= end; time += coarseStepMs) {
+  for (let time = now; time <= end; time += issCoarseStepMs) {
     const elevation = elevationAt(satrec, location, time);
     if (elevation === null) {
       continue;
@@ -96,8 +96,8 @@ function buildPass(
   }
   // Uygulama geçiş sırasında açıldıysa öncesinde negatif örnek yoktur;
   // başlangıç olarak "şimdi" kullanılır, sahte refine yapılmaz.
-  const start = ongoingAtStart ? first : refineHorizon(satrec, location, first - coarseStepMs, first);
-  const end = refineHorizon(satrec, location, last, last + coarseStepMs);
+  const start = ongoingAtStart ? first : refineHorizon(satrec, location, first - issCoarseStepMs, first);
+  const end = refineHorizon(satrec, location, last, last + issCoarseStepMs);
   const peak = refinePeak(satrec, location, roughTimes, start, end);
   if (!(start < peak && peak < end)) {
     return null;
@@ -203,7 +203,7 @@ function refinePeak(satrec: satellite.SatRec, location: LocationInfo, roughTimes
       center = time;
     }
   }
-  let span = coarseStepMs;
+  let span = issCoarseStepMs;
   for (let index = 0; index < 14; index += 1) {
     const left = Math.max(start + 1, center - span / 2);
     const right = Math.min(end - 1, center + span / 2);
@@ -273,6 +273,17 @@ function computeLook(satrec: satellite.SatRec, location: LocationInfo, time: num
     };
   } catch {
     return null;
+  }
+}
+
+export function qualityLabel(quality: IssPass["quality"]): string {
+  switch (quality) {
+    case "Excellent":
+      return "Mükemmel";
+    case "Good":
+      return "İyi";
+    case "Low":
+      return "Düşük";
   }
 }
 

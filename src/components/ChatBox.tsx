@@ -2,6 +2,7 @@ import { FormEvent, memo, useEffect, useRef, useState } from "react";
 import { askDeepSeek, chatModeLabel, currentChatMode } from "@/api/deepseekChat";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import type { ChatMessage, DashboardContextData } from "@/types";
+import { chatHistoryKey, parseChatHistory, trimHistory } from "@/utils/chatHistory";
 import { InstrumentPanel } from "./InstrumentPanel";
 
 interface Props {
@@ -10,7 +11,21 @@ interface Props {
 }
 
 export const ChatBox = memo(function ChatBox({ apiKey, context }: Props) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    try {
+      return parseChatHistory(sessionStorage.getItem(chatHistoryKey));
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(chatHistoryKey, JSON.stringify(trimHistory(messages)));
+    } catch {
+      // Storage may be disabled; in-memory history is still shown.
+    }
+  }, [messages]);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +100,11 @@ export const ChatBox = memo(function ChatBox({ apiKey, context }: Props) {
           <h2 id="chat-title">Dashboard verisine soru sor</h2>
         </div>
         {messages.length > 0 && (
-          <GlassButton size="sm" onClick={() => { setMessages([]); setVerificationNote(null); }} disabled={loading}>Sohbeti temizle</GlassButton>
+          <GlassButton size="sm" onClick={() => {
+            setMessages([]);
+            setVerificationNote(null);
+            try { sessionStorage.removeItem(chatHistoryKey); } catch { /* ignored */ }
+          }} disabled={loading}>Sohbeti temizle</GlassButton>
         )}
       </div>
 

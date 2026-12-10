@@ -1,10 +1,12 @@
 import { memo, useMemo, useState } from "react";
-import { buildPlanetReport } from "@/astro/planets";
+import { emptyPlanetReport } from "@/astro/planets";
 import { ommEpochAgeDays } from "@/api/omm";
 import { useInterval } from "@/hooks/useInterval";
 import { useIssWorker } from "@/hooks/useIssWorker";
+import { usePlanetWorker } from "@/hooks/usePlanetWorker";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
-import type { CachedResult, DashboardContextData, LaunchData, LocationInfo, OmmRecord, ThemePreference, WeatherData } from "@/types";
+import { usePreferences } from "@/context/PreferencesContext";
+import type { CachedResult, DashboardContextData, LaunchData, LocationInfo, OmmRecord, WeatherData } from "@/types";
 import { ChatBox } from "./ChatBox";
 import { IssPanel } from "./IssPanel";
 import { LaunchesPanel } from "./LaunchesPanel";
@@ -18,17 +20,6 @@ import { TopBar } from "./TopBar";
 interface Props {
   location: LocationInfo;
   setLocation: (location: LocationInfo) => void;
-  utcMode: boolean;
-  setUtcMode: (value: boolean) => void;
-  nightVision: boolean;
-  setNightVision: (value: boolean) => void;
-  simpleMode: boolean;
-  setSimpleMode: (value: boolean) => void;
-  themePreference: ThemePreference;
-  setThemePreference: (value: ThemePreference) => void;
-  resolvedTheme: "light" | "dark";
-  deepSeekApiKey: string;
-  setDeepSeekApiKey: (value: string) => void;
   displayTimezone: string;
   launches: CachedResult<LaunchData>;
   omm: CachedResult<OmmRecord>;
@@ -45,22 +36,18 @@ const reportBucketMs = 5 * minuteMs;
 
 export const Dashboard = memo(function Dashboard(props: Props) {
   const online = useOnlineStatus();
+  const { simpleMode, deepSeekApiKey } = usePreferences();
 
   // "now" dakikada bir ilerler ve yalnızca özet metinleri için kullanılır.
   const [now, setNow] = useState(() => Date.now());
   useInterval(() => setNow(Date.now()), minuteMs);
 
-  // Gezegen raporu pahalıdır (8 cisim x gece boyu örnekleme + doğuş/batış
-  // aramaları). Ana iş parçacığını her dakika meşgul etmemek için 5 dakikalık
-  // zaman dilimine yuvarlanmış bir "now" ile hesaplanır; böylece dakikalık
-  // tik yalnızca ucuz metin güncellemesi yapar.
+  // Gezegen raporu hesabı ana thread yerine Web Worker içinde yapılır.
+  // 5 dakikalık zaman dilimine yuvarlama korunuyor: dakikalık tik yalnızca
+  // ucuz metin güncellemesi yapar; pahalı hesaplama yalnızca dilim değişince çalışır.
   const reportTime = Math.floor(now / reportBucketMs) * reportBucketMs;
-  const { latitude, longitude, elevationMeters } = props.location;
-  const planetReport = useMemo(
-    () => buildPlanetReport(props.location, reportTime),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [latitude, longitude, elevationMeters, reportTime]
-  );
+  const planetWorker = usePlanetWorker(props.location, reportTime);
+  const planetReport = planetWorker.report ?? emptyPlanetReport(reportTime);
 
   // ISS geçiş hesabı artık Dashboard seviyesinde tek kez yapılır; hem
   // IssPanel hem SummaryPanel hem ChatBox aynı sonucu kullanır.
@@ -87,23 +74,13 @@ export const Dashboard = memo(function Dashboard(props: Props) {
     generatedAt: now
   }), [props.location, props.displayTimezone, props.launches.data, issWorker.passes, visibleIssPasses, planetReport, props.weather.data, now]);
 
-  const chatReady = props.deepSeekApiKey.trim().length > 0;
+  const chatReady = deepSeekApiKey.trim().length > 0;
 
   return (
     <>
-      <TopBar
-        location={props.location}
-        timezone={props.displayTimezone}
-        utcMode={props.utcMode}
-        setUtcMode={props.setUtcMode}
-        simpleMode={props.simpleMode}
-        setSimpleMode={props.setSimpleMode}
-        themePreference={props.themePreference}
-        setThemePreference={props.setThemePreference}
-        resolvedTheme={props.resolvedTheme}
-      />
+      <TopBar location={props.location} timezone={props.displayTimezone} />
       <StatusBanner online={online} staleSources={staleSources} />
-      <main className={`shell mx-auto max-w-[1440px]${props.simpleMode ? " simple-mode" : ""}`}>
+      <main className={`shell mx-auto max-w-[1440px]${simpleMode ? " simple-mode" : ""}`}>
         <SummaryPanel
           launches={props.launches.data?.launches ?? []}
           weather={props.weather.data}
@@ -113,10 +90,10 @@ export const Dashboard = memo(function Dashboard(props: Props) {
           visibleIssPasses={visibleIssPasses}
           issLoading={issWorker.loading}
           now={now}
-          simpleMode={props.simpleMode}
+          simpleMode={simpleMode}
         />
 
-        {!props.simpleMode && (
+        {!simpleMode && (
           <>
             <LocationPanel location={props.location} setLocation={props.setLocation} />
             <section className="dashboard-grid">
@@ -140,7 +117,7 @@ export const Dashboard = memo(function Dashboard(props: Props) {
               <PlanetPanel
                 weather={props.weather.data}
                 timezone={props.displayTimezone}
-                weatherLoading={props.weatherLoading}
+                weatherLoading={props.weatherLoading || planetWorker.loading}
                 report={planetReport}
                 now={now}
               />
@@ -149,18 +126,8 @@ export const Dashboard = memo(function Dashboard(props: Props) {
         )}
 
         <section className="dashboard-grid secondary-grid">
-          <SettingsPanel
-            simpleMode={props.simpleMode}
-            setSimpleMode={props.setSimpleMode}
-            themePreference={props.themePreference}
-            setThemePreference={props.setThemePreference}
-            nightVision={props.nightVision}
-            setNightVision={props.setNightVision}
-            deepSeekApiKey={props.deepSeekApiKey}
-            setDeepSeekApiKey={props.setDeepSeekApiKey}
-            chatReady={chatReady}
-          />
-          {chatReady && <ChatBox apiKey={props.deepSeekApiKey} context={chatContext} />}
+          <SettingsPanel visibleIssPasses={visibleIssPasses} timezone={props.displayTimezone} />
+          {chatReady && <ChatBox apiKey={deepSeekApiKey} context={chatContext} />}
         </section>
       </main>
     </>

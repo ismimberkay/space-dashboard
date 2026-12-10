@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { ommAccuracyMessage } from "@/api/omm";
-import { currentIssState } from "@/astro/iss";
+import { currentIssState, qualityLabel } from "@/astro/iss";
 import { glossary } from "@/content/glossary";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { useInterval } from "@/hooks/useInterval";
@@ -178,7 +178,9 @@ const IssRefreshButton = memo(function IssRefreshButton({
 
 const IssLiveMetrics = memo(function IssLiveMetrics({ omm }: { omm: OmmRecord }) {
   const [stateTime, setStateTime] = useState(Date.now());
-  useInterval(() => setStateTime(Date.now()), 10000);
+  // ISS konumu 30 saniyede bir güncellenir. 10 saniye ana thread'de gereksiz
+  // sık propagation demekti; 30 saniyede gösterilen değerler hâlâ canlı görünür.
+  useInterval(() => setStateTime(Date.now()), 30000);
   const current = currentIssState(omm, stateTime);
 
   if (!current) {
@@ -202,7 +204,7 @@ function PassSummary({ pass, timezone }: { pass: IssPass; timezone: string }) {
         {formatDateOnly(pass.start, timezone)} {formatTime(pass.start, timezone)} → {formatTime(pass.end, timezone)}
       </span>
       <span>
-        Tepe {formatTime(pass.peak, timezone)} · {formatAngle(pass.maxElevation)} · {pass.quality}
+        Tepe {formatTime(pass.peak, timezone)} · {formatAngle(pass.maxElevation)} · {qualityLabel(pass.quality)}
       </span>
       <span>
         {compassDirection(pass.startAzimuth)} → {compassDirection(pass.peakAzimuth)} → {compassDirection(pass.endAzimuth)} · görünür{" "}
