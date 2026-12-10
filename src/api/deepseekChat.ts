@@ -1,0 +1,221 @@
+import type { ChatMessage, DashboardContextData } from "../types";
+import { formatDateTime, formatTime } from "../utils/time";
+
+const deepSeekEndpoint = "https://api.deepseek.com/chat/completions";
+// DeepSeek API belgelerine göre API'de kullanılan model kimliği "deepseek-flash"tır;
+// bu kimlik şu anda DeepSeek-V4.1-Flash-1017 modeli tarafından sunulur.
+// "DeepSeek-V4.1-Flash-1017" görünen addır, istek gövdesinde model kimliği olarak geçmez.
+const deepSeekModel = "deepseek-flash";
+
+export type ChatAnswerMode = "fast" | "verified";
+
+export interface DeepSeekChatRequest {
+  apiKey: string;
+  question: string;
+  history: ChatMessage[];
+  context: DashboardContextData;
+  signal?: AbortSignal | undefined;
+}
+
+interface DeepSeekChatResponse {
+  answer: string;
+  mode: ChatAnswerMode;
+  /** Doğrulanmış modda web aramasından gerçekten sonuç alındı mı? Hızlı modda her zaman false. */
+  webChecked: boolean;
+  verificationNote: string | null;
+}
+
+interface SearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export function currentChatMode(now = Date.now()): ChatAnswerMode {
+  const date = new Date(now);
+  const day = date.getUTCDay();
+  const hour = date.getUTCHours();
+  const weekday = day >= 1 && day <= 5;
+  const peak = weekday && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10));
+  return peak ? "fast" : "verified";
+}
+
+export async function askDeepSeek({ apiKey, question, history, context, signal }: DeepSeekChatRequest): Promise<DeepSeekChatResponse> {
+  const mode = currentChatMode(Date.now());
+  const verificationResults = mode === "verified" ? await verifyWithWebSearch(question, context, signal) : [];
+  const messages = buildMessages(question, history, context, mode, verificationResults);
+  const raw = await fetch(deepSeekEndpoint, {
+    method: "POST",
+    signal,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: deepSeekModel,
+      messages,
+      temperature: 0.2,
+      max_tokens: 800
+    })
+  });
+
+  if (!raw.ok) {
+    const text = await raw.text().catch(() => "");
+    throw new Error(`DeepSeek isteği başarısız (${raw.status}). ${text.slice(0, 180)}`.trim());
+  }
+
+  const parsed: unknown = await raw.json();
+  const answer = extractAssistantMessage(parsed);
+  const webChecked = mode === "verified" && verificationResults.length > 0;
+  return {
+    answer,
+    mode,
+    webChecked,
+    verificationNote: mode !== "verified"
+      ? null
+      : webChecked
+        ? "Yanıt öncesi web kaynağıyla karşılaştırıldı. Fark varsa yanıtta belirtildi."
+        : "Web araması sonuç vermedi; bu yanıt yalnızca site verisine dayanıyor ve doğrulanmadı."
+  };
+}
+
+function buildMessages(
+  question: string,
+  history: ChatMessage[],
+  context: DashboardContextData,
+  mode: ChatAnswerMode,
+  verificationResults: SearchResult[]
+): Array<{ role: "system" | "user" | "assistant"; content: string }> {
+  const recentHistory = history.slice(-6).map(message => ({ role: message.role, content: message.content }));
+  const contextText = serializeContext(context);
+  const verificationText = verificationResults.length === 0
+    ? "Web doğrulama sonucu yok veya arama başarısız. Site verisini ana kaynak kabul et; doğrulama yapıldığını iddia etme ve yanıtın web ile kontrol edilemediğini kullanıcıya kısaca belirt."
+    : verificationResults.map((item, index) => `${index + 1}. ${item.title}\n${item.url}\n${item.snippet}`).join("\n\n");
+
+  return [
+    {
+      role: "system",
+      content: [
+        "Sen Space Dashboard içindeki yardımcı chatbox'sın.",
+        "Önce verilen site bağlamını kullan. Bilmediğin şeyi uydurma.",
+        "Yanıtları Türkçe, kısa ve doğrudan ver.",
+        mode === "fast"
+          ? "Çalışma modu: Hızlı mod. Yalnızca site verisini kullan; dış kaynak kontrolü yapıldığını iddia etme."
+          : "Çalışma modu: Doğrulanmış mod. Site verisini web doğrulama sonuçlarıyla karşılaştır. Tutarsızlık varsa 'site verisiyle güncel kaynak arasında fark var' diye açıkça belirt."
+      ].join("\n")
+    },
+    {
+      role: "user",
+      content: `SITE BAĞLAMI\n${contextText}\n\nWEB DOĞRULAMA\n${verificationText}`
+    },
+    ...recentHistory,
+    { role: "user", content: question }
+  ];
+}
+
+function serializeContext(context: DashboardContextData): string {
+  const launches = context.upcomingLaunches.slice(0, 8).map(item => ({
+    name: item.name,
+    provider: item.provider,
+    rocket: item.rocket,
+    time: item.net,
+    precision: item.netPrecision,
+    status: item.status.name,
+    pad: item.pad,
+    country: item.country
+  }));
+  const visibleIss = context.visibleIssPasses.slice(0, 5).map(pass => ({
+    start: formatDateTime(pass.start, context.timezone),
+    peak: formatTime(pass.peak, context.timezone),
+    end: formatTime(pass.end, context.timezone),
+    maxElevation: Math.round(pass.maxElevation),
+    visibleDurationSeconds: Math.round(pass.visibleDurationSeconds),
+    visibleWindow: pass.visibleStart !== null && pass.visibleEnd !== null
+      ? `${formatTime(pass.visibleStart, context.timezone)}-${formatTime(pass.visibleEnd, context.timezone)}`
+      : null,
+    cloudCover: pass.cloudCover
+  }));
+  const planets = context.planetReport.bodies.map(body => ({
+    body: body.body,
+    observable: body.observable,
+    reason: body.observable ? "Gözlemlenebilir" : body.reason,
+    bestTime: body.bestTime ? formatTime(body.bestTime, context.timezone) : null,
+    bestAltitude: body.bestAltitude === null ? null : Math.round(body.bestAltitude),
+    equipment: body.equipment
+  }));
+  const weatherHours = context.weather?.hours.slice(0, 12).map(hour => ({
+    time: formatTime(hour.time, context.timezone),
+    cloudCover: hour.cloudCover
+  })) ?? [];
+
+  return JSON.stringify({
+    generatedAt: new Date(context.generatedAt).toISOString(),
+    location: context.location,
+    timezone: context.timezone,
+    upcomingLaunches: launches,
+    visibleIssPasses: visibleIss,
+    planets,
+    tonight: {
+      start: formatDateTime(context.planetReport.tonight.start, context.timezone),
+      end: formatDateTime(context.planetReport.tonight.end, context.timezone),
+      message: context.planetReport.tonight.message
+    },
+    weatherHours
+  }, null, 2);
+}
+
+async function verifyWithWebSearch(question: string, context: DashboardContextData, signal?: AbortSignal): Promise<SearchResult[]> {
+  const nextLaunch = context.upcomingLaunches[0]?.name ?? "upcoming rocket launches";
+  const query = [question, nextLaunch, "ISS pass", context.location.name].join(" ").slice(0, 240);
+  const urls = [
+    `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_redirect=1&no_html=1`,
+    `https://en.wikipedia.org/api/rest_v1/page/summary/International_Space_Station`
+  ];
+
+  const results = await Promise.allSettled(urls.map(url => fetch(url, { signal }).then(response => response.ok ? response.json() as Promise<unknown> : null)));
+  return results.flatMap(result => result.status === "fulfilled" ? parseSearchPayload(result.value) : []).slice(0, 5);
+}
+
+function parseSearchPayload(value: unknown): SearchResult[] {
+  if (!value || typeof value !== "object") return [];
+  const record = value as Record<string, unknown>;
+  const directTitle = stringValue(record.Heading) ?? stringValue(record.title);
+  const directSnippet = stringValue(record.AbstractText) ?? stringValue(record.extract);
+  const directUrl = stringValue(record.AbstractURL) ?? stringValue(record.content_urls && typeof record.content_urls === "object" ? (record.content_urls as Record<string, unknown>).desktop : null);
+  const direct: SearchResult[] = directTitle || directSnippet ? [{ title: directTitle ?? "Kaynak", url: directUrl ?? "", snippet: directSnippet ?? "" }] : [];
+
+  const related = Array.isArray(record.RelatedTopics)
+    ? record.RelatedTopics.flatMap(item => {
+        if (!item || typeof item !== "object") return [];
+        const topic = item as Record<string, unknown>;
+        const text = stringValue(topic.Text);
+        const firstUrl = stringValue(topic.FirstURL);
+        return text ? [{ title: text.split(" - ")[0] ?? "Kaynak", url: firstUrl ?? "", snippet: text }] : [];
+      })
+    : [];
+  return [...direct, ...related];
+}
+
+function extractAssistantMessage(value: unknown): string {
+  if (!value || typeof value !== "object") {
+    throw new Error("DeepSeek yanıtı beklenen biçimde değil.");
+  }
+  const choices = (value as { choices?: unknown }).choices;
+  if (!Array.isArray(choices)) {
+    throw new Error("DeepSeek yanıtında choices alanı yok.");
+  }
+  const first = choices[0] as { message?: { content?: unknown } } | undefined;
+  const content = first?.message?.content;
+  if (typeof content !== "string" || content.trim().length === 0) {
+    throw new Error("DeepSeek boş yanıt döndürdü.");
+  }
+  return content.trim();
+}
+
+function stringValue(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+export function chatModeLabel(mode: ChatAnswerMode): string {
+  return mode === "fast" ? "Hızlı mod (site verisi)" : "Doğrulanmış mod (web ile kontrol edildi)";
+}
