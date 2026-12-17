@@ -1,6 +1,6 @@
 # Space Dashboard
 
-A single-page space observation dashboard built with Vite, React, TypeScript, Tailwind CSS v4, and Liquid Glass UI. Displays upcoming rocket launches, visible ISS passes, and nighttime planet/Moon visibility for your selected location. No backend, database, account, or API key required.
+A single-page space observation dashboard built with Vite, React, TypeScript, Tailwind CSS v4, and Liquid Glass UI. Displays upcoming rocket launches, visible ISS passes, and nighttime planet/Moon visibility for your selected location. No backend, database, or account is required; the optional chatbox uses your own DeepSeek API key.
 
 ## Requirements
 
@@ -22,6 +22,12 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+## Chatbox & Privacy
+
+- The DeepSeek API key is kept in memory only while the page is open and is cleared when the page reloads or the tab closes.
+- Chatbox questions are sent to DeepSeek. Outside the weekday UTC windows 01:00–04:00 and 06:00–10:00, comparison mode also sends the question to DuckDuckGo Instant Answer and includes a fixed Wikipedia ISS summary.
+- These web summaries provide additional context for the site data and are not independent verification.
 
 ## Design System & Performance
 
@@ -79,6 +85,8 @@ Weather attribution ("Weather data by Open-Meteo.com") is displayed in the UI.
 ## Caching & Offline Behavior
 
 - All sources are stored in `localStorage` and read from cache first.
+- The weather cache is kept only for the last selected location.
+- Launch data is cached for 30 minutes and ISS orbital data for 2 hours. Launches and ISS data refresh automatically when their TTL expires; weather refreshes hourly.
 - While cache is fresh, the refresh button is disabled and no new request is made.
 - On HTTP 429, `Retry-After` is respected with a visible countdown and no automatic retries.
 - When offline, cached data is shown with a stale-data banner.
@@ -98,9 +106,16 @@ For static deployments, use one of the following:
 - A reverse proxy rule under the same domain
 - A scheduled job mirroring the OMM JSON file to your own domain
 
+## Deployment & Security Headers
+
+- `vercel.json` defines CSP and security headers for deployment at the root domain; no `base` setting is required. For deployment under a subdirectory, set `base` in `vite.config.ts`.
+- Production builds also embed the CSP in `index.html` as a meta tag; the HTTP header takes precedence. If `VITE_CELESTRAK_URL` or `VITE_USE_LL_DEV` changes the external sources, update the `vercel.json` header manually.
+- Image and webcast links are accepted only over `https`.
+- The DeepSeek key remains client-side. A server-side proxy is required for full privacy.
+
 ## Known Limitations
 
-- Earth's shadow check uses a cylindrical model (penumbra and atmospheric refraction are not modeled); sufficient for visibility filtering, not precision photometry.
+- Earth's shadow check uses conical umbra/penumbra geometry. Only the full umbra counts as shadowed; atmospheric refraction and photometric brightness are not modeled.
 - Pass search scans in 30-second steps and refines boundaries to 1 second; very low passes may have second-level variance.
 - Planet sampling is 10-minute resolution.
 - Unit tests make no network requests and run against fixture OMM data.
