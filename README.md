@@ -1,109 +1,124 @@
 # Space Dashboard
 
-Vite, React, TypeScript, Tailwind CSS v4 ve Liquid Glass UI ile yazılmış tek sayfalık gözlem panosu. Seçilen konum için yaklaşan roket fırlatmalarını, ISS geçişlerini ve gece görünür olan gezegenleri gösterir. Sunucu, veritabanı, hesap ve API anahtarı gerektirmez.
+A single-page space observation dashboard built with Vite, React, TypeScript, Tailwind CSS v4, and Liquid Glass UI. Displays upcoming rocket launches, visible ISS passes, and nighttime planet/Moon visibility for your selected location. No backend, database, account, or API key required.
 
-## Gereksinimler
+## Requirements
 
-Node.js 22.12 veya üzeri.
+- Node.js 22.12 or later
 
-## Kurulum ve çalıştırma
+## Setup & Run
 
-    npm install
-    npm run dev
+```bash
+npm install
+npm run dev
+```
 
-Tarayıcıda açılan adrese gidin. Varsayılan konum Adana, Türkiye.
+Open the local URL shown in the terminal. Default location is Adana, Turkey.
 
-## Kontroller
+## Scripts
 
-    npm run typecheck
-    npm test
-    npm run build
+```bash
+npm run typecheck
+npm test
+npm run build
+```
 
-## Tasarım sistemi ve performans yaklaşımı
+## Design System & Performance
 
-- Arayüz Tailwind CSS v4 (`@tailwindcss/vite`) ve shadcn registry üzerinden projeye yerel kaynak olarak kurulan Liquid Glass UI bileşenleriyle (`src/components/liquid-glass/`) oluşturulmuştur.
-- Performans stratejisi: WebGL2 tabanlı ağır Liquid Glass yalnızca sınırlı sayıdaki temel eylem düğmelerinde (`GlassButton`) kullanılır; tekrarlanan veri panelleri, özet kutuları, kartlar, metin alanları, seçimler, anahtarlar ve rehber penceresi hafif CSS cam yüzeyleri (`InstrumentPanel`, `LiteSwitch`, `.glass-field`, `.glass-lite-dialog`) kullanır.
-- Gece görüşü modu global CSS `filter` yerine tema değişkenleri üzerinden gerçek siyah arka plan ve koyu kırmızı yüzeylerle çalışır.
-- Mobil görünümde (700 px altı) ve `prefers-reduced-motion` tercihinde cam bulanıklığı ve geçiş efektleri sadeleştirilir.
-- Liquid Glass bileşenlerini yeniden kurmak gerekirse şu komutu kullanın:
+- Built with Tailwind CSS v4 (`@tailwindcss/vite`) and Liquid Glass UI components installed locally via the shadcn registry (`src/components/liquid-glass/`).
+- Performance strategy: WebGL2-based Liquid Glass is reserved for a small set of primary action buttons (`GlassButton`), while repeated data panels, cards, inputs, selects, switches, and dialogs use lightweight CSS glass surfaces (`InstrumentPanel`, `LiteSwitch`, `.glass-field`, `.glass-lite-dialog`).
+- Night vision mode uses theme variables with a true black background and dark red surfaces instead of a global CSS `filter`.
+- On mobile viewports (under 700px) and when `prefers-reduced-motion` is enabled, glass blur and transition effects are simplified.
+- To reinstall Liquid Glass components:
 
-    npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/liquid-glass.json
+```bash
+npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/liquid-glass.json
+```
 
-## Geliştirme sunucusu seçeneği
+## Development Server Option
 
-Launch Library 2 anonim istek sınırı saatte yaklaşık 15 istektir. Geliştirme sırasında daha gevşek sınırlı dev sunucusunu kullanmak için:
+Launch Library 2 has an anonymous rate limit of roughly 15 requests/hour. To use the higher-limit dev endpoint during development:
 
-macOS ve Linux:
+macOS / Linux:
 
-    VITE_USE_LL_DEV=true npm run dev
+```bash
+VITE_USE_LL_DEV=true npm run dev
+```
 
 Windows PowerShell:
 
-    $env:VITE_USE_LL_DEV="true"; npm run dev
+```powershell
+$env:VITE_USE_LL_DEV="true"; npm run dev
+```
 
-Üretim derlemesi her zaman gerçek sunucuyu kullanır.
+Production builds always use the live endpoint.
 
-## Özellikler
+## Features
 
-- Yaklaşan fırlatmalar, canlı geri sayım, sağlayıcı ve metin filtresi, webcast bağlantısı
-- Zaman hassasiyeti bilinmeyen fırlatmalarda geri sayım gösterilmez
-- 7 günlük ISS geçiş tahmini, Web Worker içinde hesaplanır
-- Görünürlük testi: yükseklik en az 10 derece, Güneş en fazla -6 derece, ISS Dünya gölgesi dışında
-- Polar gökyüzü grafiği, görünür bölüm düz, gölgeli bölüm kesikli çizgi
-- Canlı ISS enlem, boylam, irtifa ve hız değerleri
-- Gece penceresi, gezegen ve Ay gözlem aralıkları, en iyi zaman, parlaklık, ekipman önerisi
-- Saatlik bulut örtüsü şeridi
-- Gece görüşü modu, UTC değiştirici, klavye erişimi, ekran okuyucu metinleri
-- Üst çubuktan açılan, 8 adımlı ve mobil uyumlu site içi Türkçe kullanım rehberi
+- Upcoming launches with live countdown, provider/text filtering, and webcast links
+- Launches with unknown time precision hide the countdown
+- 7-day ISS pass predictions computed in a Web Worker
+- Visibility criteria: minimum 10° elevation, Sun below -6°, ISS outside Earth's shadow
+- Polar sky chart (solid line for visible arc, dashed line for shadowed arc)
+- Live ISS latitude, longitude, altitude, and velocity
+- Night window, planet and Moon observation intervals, best viewing time, magnitude, and equipment suggestions
+- Hourly cloud cover strip
+- Night vision mode, UTC toggle, keyboard navigation, and screen reader labels
+- Built-in 8-step mobile-friendly usage guide accessible from the top bar
 
-## Veri kaynakları
+## Data Sources
 
-- Launch Library 2, yaklaşan fırlatmalar, 30 dakika önbellek
-- CelesTrak OMM JSON, ISS yörünge elemanları, en az 2 saat önbellek
-- Open-Meteo, şehir arama, saat dilimi, yükseklik ve bulut örtüsü, 1 saat önbellek
-- Astronomy Engine, Güneş, Ay ve gezegen konumları
-- satellite.js, SGP4 yayılımı
+- **Launch Library 2:** upcoming launches (30-minute cache)
+- **CelesTrak OMM JSON:** ISS orbital elements (minimum 2-hour cache)
+- **Open-Meteo:** city search, timezone, elevation, and cloud cover (1-hour cache)
+- **Astronomy Engine:** Sun, Moon, and planet positions
+- **satellite.js:** SGP4 propagation
 
-Hava durumu için ekranda "Weather data by Open-Meteo.com" bağlantısı gösterilir.
+Weather attribution ("Weather data by Open-Meteo.com") is displayed in the UI.
 
-## Önbellek ve çevrimdışı davranış
+## Caching & Offline Behavior
 
-- Her kaynak localStorage içinde saklanır ve önce önbellekten okunur
-- Önbellek taze iken yenile butonu kapalıdır ve yeni istek gönderilmez
-- HTTP 429 durumunda Retry-After değeri okunur, geri sayım gösterilir ve otomatik tekrar denenmez
-- Ağ koptuğunda önbellekteki veri gösterilir ve üst bantta bayat olduğu yazılır
-- Bozuk veya geçersiz yanıt iyi önbelleğin üzerine yazılmaz
+- All sources are stored in `localStorage` and read from cache first.
+- While cache is fresh, the refresh button is disabled and no new request is made.
+- On HTTP 429, `Retry-After` is respected with a visible countdown and no automatic retries.
+- When offline, cached data is shown with a stale-data banner.
+- Corrupted or invalid responses never overwrite a valid cache entry.
 
-## Yörünge doğruluğu
+## Orbital Accuracy
 
-- Yörünge elemanları epoch tarihinden 3 günden fazla eskiyse ekranda doğruluk uyarısı çıkar
-- 14 günden fazla eskiyse geçiş tahmini yapılmaz
+- If orbital elements are more than 3 days past epoch, an accuracy warning is displayed.
+- If older than 14 days, pass predictions are disabled.
 
-## CelesTrak ve CORS
+## CelesTrak & CORS
 
-Uygulama CelesTrak adresini doğrudan tarayıcıdan ister. Tarayıcı bu isteği CORS nedeniyle engellerse geliştirme ortamında vite.config.ts içindeki /celestrak proxy yolu kullanılabilir.
+The app fetches CelesTrak directly from the browser. If blocked by CORS during development, the `/celestrak` proxy in `vite.config.ts` can be used.
 
-Statik bir dağıtımda proxy çalışmaz. Bu durumda şunlardan biri gerekir:
+For static deployments, use one of the following:
+- A small proxy/edge function adding CORS headers
+- A reverse proxy rule under the same domain
+- A scheduled job mirroring the OMM JSON file to your own domain
 
-- CORS başlığı ekleyen küçük bir sunucu veya edge function
-- Aynı alan adı altında ters proxy kuralı
-- Yörünge elemanlarını periyodik olarak kendi alan adınıza kopyalayan bir dosya
+## Known Limitations
 
-## Bilinen sınırlamalar
+- Earth's shadow check uses a cylindrical model (penumbra and atmospheric refraction are not modeled); sufficient for visibility filtering, not precision photometry.
+- Pass search scans in 30-second steps and refines boundaries to 1 second; very low passes may have second-level variance.
+- Planet sampling is 10-minute resolution.
+- Unit tests make no network requests and run against fixture OMM data.
+- Browser geolocation requires a secure context (`localhost` or `https`).
 
-- Dünya gölgesi testi silindirik modeldir. Penumbra ve atmosferik kırılma modellenmez. Görünürlük filtresi için yeterlidir, hassas fotometri için değildir.
-- Geçiş araması 30 saniye adımla tarar, sınırlar 1 saniyeye kadar daraltılır. Çok alçak geçişlerde saniye seviyesinde sapma olabilir.
-- Gezegen örneklemesi 10 dakikalıktır, gözlem aralıkları bu çözünürlükle sınırlıdır.
-- Testler ağ isteği yapmaz, kaydedilmiş OMM verisi kullanır.
-- Tarayıcı konumu yalnızca güvenli bağlamda çalışır. localhost ve https adreslerinde sorun yoktur.
+## Directory Structure
 
-## Dizin yapısı
+```text
+src/api        Data fetching, validation, and caching
+src/astro      Pass prediction, shadow test, and planet visibility
+src/components UI components, lightweight glass surfaces, and liquid-glass
+src/content    Usage guide content
+src/hooks      React hooks
+src/utils      Time, azimuth, theme, and formatting helpers
+src/workers    Web Worker for pass calculations
+src/test       Unit tests
+```
 
-    src/api        veri çekme, doğrulama, önbellek
-    src/astro      geçiş tahmini, gölge testi, gezegen görünürlüğü
-    src/components arayüz, hafif cam bileşenler ve liquid-glass
-    src/content    kullanım rehberi içeriği
-    src/hooks      React yardımcıları
-    src/utils      zaman, yön, tema ve biçim yardımcıları
-    src/workers    geçiş hesaplama worker
-    src/test       testler
+## License
+
+MIT — see [LICENSE](LICENSE).
