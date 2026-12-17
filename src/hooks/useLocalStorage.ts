@@ -26,6 +26,28 @@ export function useLocalStorage<T>(key: string, initial: T, guard?: LocalStorage
     }
   }, [key, value]);
 
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== key) {
+        return;
+      }
+      if (event.newValue === null) {
+        setState({ key, value: initial });
+        return;
+      }
+      try {
+        const parsed: unknown = JSON.parse(event.newValue);
+        if (!guard || guard(parsed)) {
+          setState({ key, value: parsed as T });
+        }
+      } catch {
+        // Ignore malformed values written by other tabs.
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [key, initial, guard]);
+
   const setValue = useCallback((next: T) => {
     setState({ key, value: next });
   }, [key]);

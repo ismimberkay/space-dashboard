@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { resolveTimezone, searchCities } from "@/api/location";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import type { LocationInfo } from "@/types";
+import { parseCoordinateInput } from "@/utils/coordinates";
+import { locationAppliedMessage, translateGeolocationError } from "@/utils/locationMessages";
 import { InstrumentPanel } from "./InstrumentPanel";
 
 interface Props {
@@ -14,7 +16,7 @@ export function LocationPanel({ location, setLocation }: Props) {
   const [lon, setLon] = useState(location.longitude.toString());
   const [city, setCity] = useState("");
   const [cityResults, setCityResults] = useState<LocationInfo[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   const [resolving, setResolving] = useState(false);
   const [searching, setSearching] = useState(false);
   const resolveController = useRef<AbortController | null>(null);
@@ -41,18 +43,22 @@ export function LocationPanel({ location, setLocation }: Props) {
     const controller = new AbortController();
     resolveController.current = controller;
     setResolving(true);
-    setMessage("Saat dilimi alınıyor.");
+    setMessage({ tone: "info", text: "Saat dilimi ve yükseklik bilgisi alınıyor…" });
 
     void resolveTimezone(latitude, longitude, elevationMeters, name, source, { signal: controller.signal })
       .then(value => {
         if (!controller.signal.aborted) {
           setLocation(value);
-          setMessage("Konum güncellendi.");
+          setCityResults([]);
+          setMessage({ tone: "info", text: locationAppliedMessage(value.name) });
         }
       })
       .catch(error => {
         if (!controller.signal.aborted) {
-          setMessage(error instanceof Error ? error.message : "Konum güncellenemedi.");
+          setMessage({
+            tone: "error",
+            text: error instanceof Error ? error.message : "Saat dilimi alınamadığı için konum güncellenemedi."
+          });
         }
       })
       .finally(() => {
@@ -64,10 +70,14 @@ export function LocationPanel({ location, setLocation }: Props) {
   };
 
   const applyManual = () => {
-    const latitude = Number(lat);
-    const longitude = Number(lon);
-    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-      setMessage("Enlem -90 ile 90, boylam -180 ile 180 arasında olmalı.");
+    const latitude = parseCoordinateInput(lat);
+    const longitude = parseCoordinateInput(lon);
+    if (
+      latitude === null || longitude === null ||
+      latitude < -90 || latitude > 90 ||
+      longitude < -180 || longitude > 180
+    ) {
+      setMessage({ tone: "error", text: "Enlem -90 ile 90, boylam -180 ile 180 arasında olmalı." });
       return;
     }
     resolveAndApply(latitude, longitude, location.elevationMeters, `Manuel ${latitude.toFixed(2)}, ${longitude.toFixed(2)}`, "manual");
@@ -75,11 +85,11 @@ export function LocationPanel({ location, setLocation }: Props) {
 
   const useMyLocation = () => {
     if (!navigator.geolocation) {
-      setMessage("Tarayıcı konum özelliğini desteklemiyor.");
+      setMessage({ tone: "error", text: "Bu tarayıcı konum özelliğini desteklemiyor." });
       return;
     }
     setResolving(true);
-    setMessage("Tarayıcı konumu alınıyor.");
+    setMessage({ tone: "info", text: "Tarayıcıdan konum alınıyor…" });
     navigator.geolocation.getCurrentPosition(
       position => {
         const latitude = position.coords.latitude;
@@ -89,7 +99,7 @@ export function LocationPanel({ location, setLocation }: Props) {
       },
       error => {
         setResolving(false);
-        setMessage(error.message);
+        setMessage({ tone: "error", text: translateGeolocationError(error.code, error.message) });
       },
       { enableHighAccuracy: false, timeout: 10000 }
     );
@@ -99,7 +109,7 @@ export function LocationPanel({ location, setLocation }: Props) {
     const query = city.trim();
     if (query.length < 2) {
       setCityResults([]);
-      setMessage("Aramak için en az 2 karakter yazın.");
+      setMessage({ tone: "error", text: "Şehir aramak için en az 2 karakter yazın." });
       return;
     }
 
@@ -113,12 +123,16 @@ export function LocationPanel({ location, setLocation }: Props) {
       .then(results => {
         if (!controller.signal.aborted) {
           setCityResults(results);
-          setMessage(results.length === 0 ? "Şehir bulunamadı." : null);
+          setMessage(
+            results.length === 0
+              ? { tone: "error", text: `“${query}” için eşleşen şehir bulunamadı.` }
+              : { tone: "info", text: `${results.length} sonuç bulundu. Seçmek için bir şehre tıklayın.` }
+          );
         }
       })
       .catch(error => {
         if (!controller.signal.aborted) {
-          setMessage(error instanceof Error ? error.message : "Şehir araması başarısız.");
+          setMessage({ tone: "error", text: error instanceof Error ? error.message : "Şehir araması başarısız." });
         }
       })
       .finally(() => {
@@ -135,71 +149,86 @@ export function LocationPanel({ location, setLocation }: Props) {
     setLocation(item);
     setCity(item.name);
     setCityResults([]);
-    setMessage("Konum güncellendi.");
+    setMessage({ tone: "info", text: locationAppliedMessage(item.name) });
   };
 
   return (
     <InstrumentPanel className="location-panel" aria-labelledby="location-title">
-      <div className="panel-title">
-        <div>
-          <p className="eyebrow">Konum</p>
-          <h2 id="location-title">Gözlem noktası</h2>
+      <div className="location-header">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <p className="eyebrow m-0">Konum</p>
+            <span className="muted mono text-xs sm:text-sm">
+              {location.name} · {location.latitude.toFixed(3)}, {location.longitude.toFixed(3)} · {Math.round(location.elevationMeters)} m · {location.timezone}
+            </span>
+          </div>
+          <h2 id="location-title" className="mt-1 mb-0">Gözlem noktası</h2>
         </div>
-        <GlassButton size="md" onClick={useMyLocation} disabled={resolving}>
-          {resolving ? "Konum alınıyor" : "Konumumu kullan"}
+        <GlassButton size="sm" onClick={useMyLocation} disabled={resolving}>
+          {resolving ? "Konum alınıyor…" : "Konumumu kullan"}
         </GlassButton>
       </div>
-      <div className="mb-3 grid grid-cols-1 items-end gap-2.5 md:grid-cols-[1fr_1fr_auto]">
-        <label className="field-label">
-          <span>Enlem</span>
-          <input className="glass-field" value={lat} onChange={event => setLat(event.target.value)} inputMode="decimal" />
-        </label>
-        <label className="field-label">
-          <span>Boylam</span>
-          <input className="glass-field" value={lon} onChange={event => setLon(event.target.value)} inputMode="decimal" />
-        </label>
-        <GlassButton size="md" onClick={applyManual} disabled={resolving}>
-          Manuel uygula
-        </GlassButton>
+
+      <div className="location-controls mt-3">
+        <div className="location-search-group">
+          <label className="field-label">
+            <span>Şehir ara</span>
+            <input
+              className="glass-field"
+              value={city}
+              onChange={event => setCity(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  runCitySearch();
+                }
+              }}
+              placeholder="Örn. Adana, İstanbul, Ankara"
+            />
+          </label>
+          <GlassButton size="md" onClick={runCitySearch} disabled={searching}>
+            {searching ? "Aranıyor…" : "Şehir ara"}
+          </GlassButton>
+        </div>
+
+        <div className="location-coords-group">
+          <label className="field-label">
+            <span>Enlem</span>
+            <input className="glass-field" value={lat} onChange={event => setLat(event.target.value)} inputMode="decimal" />
+          </label>
+          <label className="field-label">
+            <span>Boylam</span>
+            <input className="glass-field" value={lon} onChange={event => setLon(event.target.value)} inputMode="decimal" />
+          </label>
+          <GlassButton size="md" onClick={applyManual} disabled={resolving}>
+            Koordinatı uygula
+          </GlassButton>
+        </div>
       </div>
-      <div className="mb-3 grid grid-cols-1 items-end gap-2.5 md:grid-cols-[1fr_auto]">
-        <label className="field-label">
-          <span>Şehir ara</span>
-          <input
-            className="glass-field"
-            value={city}
-            onChange={event => setCity(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                runCitySearch();
-              }
-            }}
-            placeholder="Örn. Adana, İstanbul, Ankara"
-          />
-        </label>
-        <GlassButton size="md" onClick={runCitySearch} disabled={searching}>
-          {searching ? "Aranıyor" : "Ara"}
-        </GlassButton>
-      </div>
+
       {cityResults.length > 0 && (
-        <div className="chips mb-3">
+        <div className="chips mt-3" role="listbox" aria-label="Şehir arama sonuçları">
           {cityResults.map(item => (
             <button
               key={`${item.name}-${item.latitude}-${item.longitude}`}
               type="button"
-              className="chip-btn"
+              className="chip-btn chip-btn-rich"
               onClick={() => chooseCity(item)}
             >
-              {item.name}
+              <strong>{item.name}</strong>
+              <span className="muted mono text-xs">
+                {item.latitude.toFixed(2)}, {item.longitude.toFixed(2)} · {item.timezone}
+              </span>
             </button>
           ))}
         </div>
       )}
-      <p className="muted mono text-sm">
-        {location.latitude.toFixed(3)}, {location.longitude.toFixed(3)} · {Math.round(location.elevationMeters)} m · {location.timezone}
-      </p>
-      {message && <p className="notice mt-3" role="status" aria-live="polite">{message}</p>}
+
+      {message && (
+        <p className={message.tone === "error" ? "state mt-3 mb-0 text-sm" : "notice mt-3 mb-0 text-sm"} role="status" aria-live="polite">
+          {message.text}
+        </p>
+      )}
     </InstrumentPanel>
   );
 }

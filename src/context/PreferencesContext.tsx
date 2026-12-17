@@ -1,6 +1,5 @@
-import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocalStorage } from "../hooks/useLocalStorage";
-import { useSessionStorage } from "../hooks/useSessionStorage";
 import { useSystemTheme } from "../hooks/useSystemTheme";
 import type { ThemePreference } from "../types";
 import { resolveTheme } from "../utils/theme";
@@ -27,13 +26,16 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   if (!purged.current) {
     purged.current = true;
     purgeLegacyApiKey(typeof localStorage === "undefined" ? null : localStorage);
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.removeItem("space-dashboard.deepseekApiKey");
+    }
   }
 
   const [utcMode, setUtcMode] = useLocalStorage<boolean>("space-dashboard.utcMode", false, isBooleanPreference);
   const [nightVision, setNightVision] = useLocalStorage<boolean>("space-dashboard.nightVision", false, isBooleanPreference);
   const [simpleMode, setSimpleMode] = useLocalStorage<boolean>("space-dashboard.simpleMode", false, isBooleanPreference);
   const [themePreference, setThemePreference] = useLocalStorage<ThemePreference>("space-dashboard.theme", "system", isThemePreference);
-  const [deepSeekApiKey, setDeepSeekApiKey] = useSessionStorage<string>("space-dashboard.deepseekApiKey", "", isStringPreference);
+  const [deepSeekApiKey, setDeepSeekApiKey] = useState("");
   const systemTheme = useSystemTheme();
   const resolvedTheme = resolveTheme(themePreference, systemTheme);
 

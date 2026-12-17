@@ -4,6 +4,7 @@ export const defaultLeadMs = 10 * 60 * 1000;
 
 export interface PlannedAlert {
   passId: string;
+  visibleStart: number;
   fireAt: number;
   title: string;
   body: string;
@@ -34,6 +35,7 @@ export function nextAlert(
   const minutes = Math.round(leadMs / 60000);
   return {
     passId: first.pass.id,
+    visibleStart: first.visibleStart,
     fireAt: first.visibleStart - leadMs,
     title: `ISS ${minutes} dakika sonra görünür olacak`,
     body: `${formatClock(first.visibleStart)} · tepe ${Math.round(first.pass.maxElevation)}°`

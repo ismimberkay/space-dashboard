@@ -1,18 +1,20 @@
 import { memo, useMemo, useState } from "react";
-import { ommAccuracyMessage } from "@/api/omm";
+import { ommAccuracyMessage, ommCacheTtlMs } from "@/api/omm";
 import { currentIssState, qualityLabel } from "@/astro/iss";
 import { glossary } from "@/content/glossary";
-import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { useInterval } from "@/hooks/useInterval";
 import type { CachedResult, IssPass, OmmRecord } from "@/types";
 import { compassDirection } from "@/utils/direction";
-import { ageLabel, formatAngle, formatCloud, formatDuration } from "@/utils/format";
+import { formatAngle, formatCloud, formatDuration } from "@/utils/format";
 import { formatDateOnly, formatTime } from "@/utils/time";
+import { bestVisiblePass } from "@/utils/issPresentation";
 import { ErrorState } from "./ErrorState";
 import { InfoTooltip } from "./InfoTooltip";
 import { InstrumentPanel } from "./InstrumentPanel";
 import { LiteSwitch } from "./LiteSwitch";
-import { RetryCountdown } from "./RetryCountdown";
+import { EmptyState, PanelSkeleton, RefreshButton, SourceMetaBar } from "./PanelStates";
+import { RelativeAge } from "./RelativeAge";
+import { RetryNotice } from "./RetryNotice";
 import { IssPolarChart } from "./SkyCharts";
 
 interface Props {
@@ -33,10 +35,11 @@ export const IssPanel = memo(function IssPanel({ omm, passes, visiblePasses, pas
 
   const displayed = showAll ? passes : visiblePasses;
   const firstThreePasses = useMemo(() => passes.slice(0, 3), [passes]);
+  const recommended = useMemo(() => bestVisiblePass(visiblePasses), [visiblePasses]);
 
   const selected = useMemo(() => {
-    return displayed.find(item => item.id === selectedId) ?? displayed[0] ?? null;
-  }, [displayed, selectedId]);
+    return displayed.find(item => item.id === selectedId) ?? recommended ?? displayed[0] ?? null;
+  }, [displayed, selectedId, recommended]);
 
   const accuracy = omm.data ? ommAccuracyMessage(omm.data) : null;
 
@@ -50,91 +53,124 @@ export const IssPanel = memo(function IssPanel({ omm, passes, visiblePasses, pas
             <InfoTooltip content={glossary.issPass} />
           </h2>
         </div>
-        <IssRefreshButton loading={loading} retryAt={omm.retryAt} refresh={refresh} />
+        <RefreshButton
+          idleLabel="Yörüngeyi yenile"
+          forceLabel="Zorla yenile"
+          loading={loading}
+          retryAt={omm.retryAt}
+          fetchedAt={omm.fetchedAt}
+          ttlMs={ommCacheTtlMs}
+          stale={omm.stale}
+          onRefresh={refresh}
+        />
       </div>
 
-      <p className="muted text-sm">
-        Yörünge elemanı yaşı <InfoTooltip content={glossary.orbitAge} />: {ageLabel(omm.data ? Date.parse(omm.data.EPOCH) : null)} önce {omm.stale ? "· önbellekten veri" : ""}
-      </p>
+      <SourceMetaBar
+        label="Son güncelleme"
+        fetchedAt={omm.fetchedAt}
+        ttlMs={ommCacheTtlMs}
+        stale={omm.stale}
+        loading={loading}
+        retryAt={omm.retryAt}
+        timezone={timezone}
+      />
 
-      {loading && <p className="notice mt-3">ISS elemanları yükleniyor.</p>}
-      {omm.error && <ErrorState title="ISS paneli uyarısı" message={omm.error} />}
-      {typeof omm.retryAt === "number" && omm.retryAt > Date.now() && (
-        <p className="notice mt-3" role="status" aria-live="polite">
-          <RetryCountdown retryAt={omm.retryAt} />
+      {omm.data && (
+        <p className="muted mt-1.5 text-sm">
+          Yörünge elemanı yaşı <InfoTooltip content={glossary.orbitAge} />: <RelativeAge timestamp={Date.parse(omm.data.EPOCH)} /> önce
         </p>
       )}
+
+      {loading && !omm.data && <PanelSkeleton label="ISS yörünge elemanları yükleniyor." rows={3} />}
+      {omm.error && (
+        <ErrorState
+          title="ISS yörünge verisi"
+          message={omm.data ? `${omm.error} Önbellekteki yörünge verisi kullanılıyor.` : omm.error}
+          variant={omm.data ? "warning" : "error"}
+        />
+      )}
+      <RetryNotice retryAt={omm.retryAt} />
       {accuracy && <p className="notice mt-3">{accuracy}</p>}
 
       {omm.data && <IssLiveMetrics omm={omm.data} />}
 
-      {passesLoading && <p className="notice mt-3">7 günlük geçişler hesaplanıyor. Bu işlem arayüzü dondurmaz.</p>}
+      {passesLoading && (
+        <div className="mt-3">
+          <p className="muted mb-1 text-sm">7 günlük geçişler hesaplanıyor. Bu işlem arayüzü dondurmaz.</p>
+          <PanelSkeleton label="7 günlük ISS geçişleri hesaplanıyor." rows={2} />
+        </div>
+      )}
       {passesError && <ErrorState title="Geçiş hesabı yapılamadı" message={passesError} />}
 
       {!passesLoading && firstThreePasses.length > 0 && (
-        <div className="comparison-block">
-          <div>
-            <p className="eyebrow">Karşılaştırma</p>
-            <h3>İlk 3 tahmini ISS geçişi</h3>
-            <p className="muted text-sm">
-              Bu üç satırı Heavens-Above veya NASA Spot the Station ile karşılaştır. Yaklaşık 2 dakika içinde kalması beklenir.
-            </p>
-          </div>
-          <div className="comparison-table-wrap">
-            <table className="comparison-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Tarih</th>
-                  <th>Başlangıç</th>
-                  <th>Tepe <InfoTooltip content={glossary.maxElevation} /></th>
-                  <th>Bitiş</th>
-                  <th>Max</th>
-                  <th>Yön</th>
-                  <th>Görünür</th>
-                  <th>Görünür aralık <InfoTooltip content={glossary.visibleWindow} /></th>
-                </tr>
-              </thead>
-              <tbody>
-                {firstThreePasses.map((pass, index) => (
-                  <tr key={pass.id}>
-                    <td>{index + 1}</td>
-                    <td>{formatDateOnly(pass.start, timezone)}</td>
-                    <td className="mono">{formatTime(pass.start, timezone)}</td>
-                    <td className="mono">{formatTime(pass.peak, timezone)}</td>
-                    <td className="mono">{formatTime(pass.end, timezone)}</td>
-                    <td className="mono">{formatAngle(pass.maxElevation)}</td>
-                    <td>
-                      {compassDirection(pass.startAzimuth)} → {compassDirection(pass.endAzimuth)}
-                    </td>
-                    <td>
-                      <span className={pass.hasVisibleSegment ? "status-pill good" : "status-pill low"}>
-                        {pass.hasVisibleSegment ? "Evet" : "Hayır"}
-                      </span>
-                    </td>
-                    <td className="mono">
+        <details className="comparison-block">
+          <summary className="comparison-summary">
+            İlk 3 geçişi karşılaştır
+            <span className="muted text-sm"> · diğer tahminlerle doğruluk kontrolü (yaklaşık ±2 dk)</span>
+          </summary>
+          <div className="comparison-pass-grid mt-3">
+            {firstThreePasses.map(pass => (
+              <article key={pass.id} className={`comparison-pass${pass.id === recommended?.id ? " comparison-pass-recommended" : ""}`}>
+                <div className="comparison-pass-heading">
+                  <strong>{formatDateOnly(pass.start, timezone)}</strong>
+                  {pass.id === recommended?.id && <span className="status-pill good">Önerilen</span>}
+                </div>
+                <dl className="comparison-pass-facts">
+                  <div><dt>Başlangıç–bitiş</dt><dd className="mono">{formatTime(pass.start, timezone)}–{formatTime(pass.end, timezone)}</dd></div>
+                  <div><dt>Tepe</dt><dd className="mono">{formatTime(pass.peak, timezone)}</dd></div>
+                  <div><dt>Maks. yükseklik <InfoTooltip content={glossary.maxElevation} /></dt><dd className="mono">{formatAngle(pass.maxElevation)}</dd></div>
+                  <div><dt>Yön</dt><dd>{compassDirection(pass.startAzimuth)} → {compassDirection(pass.endAzimuth)}</dd></div>
+                  <div>
+                    <dt>Görünür aralık <InfoTooltip content={glossary.visibleWindow} /></dt>
+                    <dd className="mono">
                       {pass.visibleStart !== null && pass.visibleEnd !== null
-                        ? `${formatTime(pass.visibleStart, timezone)}-${formatTime(pass.visibleEnd, timezone)}`
+                        ? `${formatTime(pass.visibleStart, timezone)}–${formatTime(pass.visibleEnd, timezone)}`
                         : "Yok"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </dd>
+                  </div>
+                </dl>
+              </article>
+            ))}
           </div>
-        </div>
+        </details>
       )}
 
       <div className="my-3">
         <LiteSwitch label="Tüm geçişleri göster" checked={showAll} onChange={setShowAll} />
       </div>
 
-      {!passesLoading && !tooOld && visiblePasses.length === 0 && (
-        <p className="notice">Önümüzdeki 7 günde görünür ISS geçişi yok. Bu bazı dönemlerde normaldir.</p>
+      {!passesLoading && !passesError && omm.data && !tooOld && visiblePasses.length === 0 && (
+        <EmptyState
+          title="Görünür ISS geçişi yok"
+          description="Önümüzdeki 7 günde seçili konum için görünür geçiş bulunamadı. Tüm geçişleri açarak gölgeli geçişleri görebilirsiniz."
+        />
+      )}
+
+      {!loading && !omm.data && !omm.error && (
+        <EmptyState
+          title="ISS yörünge verisi bekleniyor"
+          description="Geçiş tahminleri için yörünge verisini yenileyebilirsiniz."
+        />
       )}
 
       {selected && (
-        <div className="sub-panel">
+        <div className="sub-panel iss-chart-panel">
+          <div className="iss-chart-heading">
+            <div>
+              <p className="eyebrow m-0">Seçili geçiş</p>
+              <h3 className="mb-1 mt-1">{formatDateOnly(selected.start, timezone)} · {formatTime(selected.start, timezone)}</h3>
+              <p className="muted mb-0 text-sm">
+                {selected.id === recommended?.id
+                  ? "Önerilen: görünür geçişler içindeki en yüksek tepe açısına sahip."
+                  : "Grafik, aşağıdaki geçiş listesinde seçtiğiniz ISS geçişini gösterir."}
+              </p>
+            </div>
+            <div className="iss-chart-legend" aria-label="Grafik açıklaması">
+              <span><i className="iss-legend-path" /> Ufuk üzerindeki yol</span>
+              <span><i className="iss-legend-visible" /> Karanlıkta görünür bölüm</span>
+              <span><i className="iss-legend-peak" /> Tepe noktası</span>
+            </div>
+          </div>
           <IssPolarChart pass={selected} />
         </div>
       )}
@@ -142,37 +178,17 @@ export const IssPanel = memo(function IssPanel({ omm, passes, visiblePasses, pas
       <div className="list compact">
         {displayed.map(pass => (
           <button
-            className="pass-row"
+            className={`pass-row${pass.id === recommended?.id ? " pass-row-recommended" : ""}`}
             key={pass.id}
             type="button"
             aria-pressed={selected !== null && selected.id === pass.id}
             onClick={() => setSelectedId(pass.id)}
           >
-            <PassSummary pass={pass} timezone={timezone} />
+            <PassSummary pass={pass} timezone={timezone} recommended={pass.id === recommended?.id} />
           </button>
         ))}
       </div>
     </InstrumentPanel>
-  );
-});
-
-const IssRefreshButton = memo(function IssRefreshButton({
-  loading,
-  retryAt,
-  refresh
-}: {
-  loading: boolean;
-  retryAt: number | undefined;
-  refresh: () => void;
-}) {
-  const [now, setNow] = useState(Date.now());
-  useInterval(() => setNow(Date.now()), 30000);
-  const retryActive = typeof retryAt === "number" && retryAt > now;
-
-  return (
-    <GlassButton size="sm" onClick={refresh} disabled={loading || retryActive}>
-      Yörüngeyi yenile
-    </GlassButton>
   );
 });
 
@@ -197,24 +213,22 @@ const IssLiveMetrics = memo(function IssLiveMetrics({ omm }: { omm: OmmRecord })
   );
 });
 
-function PassSummary({ pass, timezone }: { pass: IssPass; timezone: string }) {
+function PassSummary({ pass, timezone, recommended }: { pass: IssPass; timezone: string; recommended: boolean }) {
   return (
     <span className="pass-content">
-      <span className="font-medium">
-        {formatDateOnly(pass.start, timezone)} {formatTime(pass.start, timezone)} → {formatTime(pass.end, timezone)}
+      <span className="pass-row-main">
+        <span className="font-medium">{formatDateOnly(pass.start, timezone)} · {formatTime(pass.start, timezone)}–{formatTime(pass.end, timezone)}</span>
+        {recommended && <span className="status-pill good">En iyi görünür</span>}
       </span>
-      <span>
-        Tepe {formatTime(pass.peak, timezone)} · {formatAngle(pass.maxElevation)} · {qualityLabel(pass.quality)}
+      <span className="pass-row-meta">
+        Tepe {formatTime(pass.peak, timezone)} · {formatAngle(pass.maxElevation)} · {qualityLabel(pass.quality)} · görünür {formatDuration(pass.visibleDurationSeconds)}
       </span>
-      <span>
-        {compassDirection(pass.startAzimuth)} → {compassDirection(pass.peakAzimuth)} → {compassDirection(pass.endAzimuth)} · görünür{" "}
-        {formatDuration(pass.visibleDurationSeconds)} · bulut {formatCloud(pass.cloudCover)}
-      </span>
-      <span>
-        Görünür aralık: {" "}
-        {pass.visibleStart !== null && pass.visibleEnd !== null
-          ? `${formatTime(pass.visibleStart, timezone)} - ${formatTime(pass.visibleEnd, timezone)}`
-          : "Yok"}
+      <span className="pass-row-meta pass-row-secondary">
+        {compassDirection(pass.startAzimuth)} → {compassDirection(pass.peakAzimuth)} → {compassDirection(pass.endAzimuth)}
+        {" · "}bulut {formatCloud(pass.cloudCover)}
+        {" · "}görünür aralık {pass.visibleStart !== null && pass.visibleEnd !== null
+          ? `${formatTime(pass.visibleStart, timezone)}–${formatTime(pass.visibleEnd, timezone)}`
+          : "yok"}
       </span>
     </span>
   );

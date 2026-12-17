@@ -28,3 +28,7 @@ export function parseChatHistory(raw: string | null): ChatMessage[] {
 export function trimHistory(messages: ChatMessage[]): ChatMessage[] {
   return messages.slice(-maxStoredMessages);
 }
+
+export function latestUserMessage(messages: ChatMessage[]): ChatMessage | undefined {
+  return messages.findLast(message => message.role === "user");
+}

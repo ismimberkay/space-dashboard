@@ -16,13 +16,13 @@ interface Props {
 
 // Saniyelik saat yalnızca bu küçük bileşeni yeniden render eder; başlık,
 // anahtarlar ve eğitim diyaloğu artık her saniye yeniden çizilmez.
-const Clock = memo(function Clock({ timezone }: { timezone: string }) {
+const Clock = memo(function Clock({ localTimezone, utcMode }: { localTimezone: string; utcMode: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   useInterval(() => setNow(Date.now()), 1000);
 
   return (
     <>
-      <span className="mono text-sm">Yerel {formatTime(now, timezone)}</span>
+      {!utcMode && <span className="mono text-sm">Yerel {formatTime(now, localTimezone)}</span>}
       <span className="mono text-sm">UTC {formatTime(now, "UTC")}</span>
     </>
   );
@@ -40,7 +40,7 @@ export const TopBar = memo(function TopBar({ location, timezone }: Props) {
         <h1 className="m-0 truncate text-xl font-semibold tracking-tight sm:text-2xl">{location.name}</h1>
       </div>
       <div className="topbar-meta flex flex-wrap items-center gap-3">
-        <Clock timezone={timezone} />
+        <Clock localTimezone={location.timezone} utcMode={utcMode} />
         <span className="inline-flex items-center gap-1">
           <LiteSwitch label="UTC göster" checked={utcMode} onChange={setUtcMode} />
           <InfoTooltip content={glossary.utcMode} />

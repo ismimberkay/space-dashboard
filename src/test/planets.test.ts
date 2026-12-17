@@ -39,6 +39,17 @@ describe("tonightWindow", () => {
     expect(window.end).toBeGreaterThan(now);
   });
 
+  it("uses the most recent sunset in the evening instead of the previous day", () => {
+    const now = Date.parse("2026-12-17T20:00:00Z");
+    const window = tonightWindow(adana, now);
+
+    expect(window.status).toBe("normal");
+    expect(window.start).toBeLessThanOrEqual(now);
+    expect(window.start).toBeGreaterThan(now - 24 * 3600000);
+    expect(window.end).toBeGreaterThan(now);
+    expect(window.end - window.start).toBeLessThan(24 * 3600000);
+  });
+
   it("reports polar day in northern summer", () => {
     const window = tonightWindow(polarNorth, Date.parse("2026-06-21T12:00:00Z"));
 
@@ -73,6 +84,15 @@ describe("planet report", () => {
         expect(body.reason).not.toBeNull();
       }
     }
+  });
+
+  it("still evaluates bodies during polar night", () => {
+    const now = Date.parse("2026-12-21T12:00:00Z");
+    const window = tonightWindow(polarNorth, now);
+    const report = buildPlanetReport(polarNorth, now);
+
+    expect(window.status).toBe("polar-night");
+    expect(report.bodies.some(body => body.observable)).toBe(true);
   });
 
   it("reports the Moon phase with a percentage", () => {

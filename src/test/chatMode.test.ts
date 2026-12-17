@@ -48,6 +48,6 @@ describe("currentChatMode (UTC schedule)", () => {
 describe("chatModeLabel", () => {
   it("labels fast and verified modes in Turkish", () => {
     expect(chatModeLabel("fast")).toBe("Hızlı mod (site verisi)");
-    expect(chatModeLabel("verified")).toBe("Doğrulanmış mod (web ile kontrol edildi)");
+    expect(chatModeLabel("verified")).toBe("Kaynak karşılaştırmalı mod (site verisi + web özeti)");
   });
 });

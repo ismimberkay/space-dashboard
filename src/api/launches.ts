@@ -1,9 +1,9 @@
 import { readCache, resultFromCache, writeCache } from "./cache";
-import { fetchJson, HttpError } from "./fetchJson";
+import { fetchJson, HttpError, retryAtFromError } from "./fetchJson";
 import type { CachedResult, LaunchData, LaunchItem, LaunchStatus } from "../types";
 import { arrayValue, isRecord, numberValue, stringValue } from "../utils/guards";
 
-const ttlMs = 30 * 60 * 1000;
+export const launchCacheTtlMs = 30 * 60 * 1000;
 const key = "space-dashboard.launches.v1";
 let inFlight: Promise<CachedResult<LaunchData>> | null = null;
 
@@ -19,14 +19,15 @@ export function fetchLaunches(force: boolean): Promise<CachedResult<LaunchData>>
 
 async function fetchLaunchesInner(force: boolean): Promise<CachedResult<LaunchData>> {
   const cached = readCache(localStorage, key, isLaunchData);
-  if (!force && cached && Date.now() - cached.savedAt < ttlMs) {
-    return resultFromCache(cached, ttlMs);
+  if (!force && cached && Date.now() - cached.savedAt < launchCacheTtlMs) {
+    return resultFromCache(cached, launchCacheTtlMs);
   }
   try {
     const host = import.meta.env.VITE_USE_LL_DEV === "true" ? "https://lldev.thespacedevs.com" : "https://ll.thespacedevs.com";
     const raw = await fetchJson(`${host}/2.3.0/launches/upcoming/?limit=20&mode=normal&format=json`);
-    const parsed = parseLaunchResponse(raw);
-    const data: LaunchData = { launches: parsed, fetchedAt: Date.now() };
+    const parsed = mergeKnownWebcasts(parseLaunchResponse(raw), cached?.data.launches ?? []);
+    const withWebcast = await withNextWebcast(parsed, host);
+    const data: LaunchData = { launches: withWebcast, fetchedAt: Date.now() };
     writeCache(localStorage, key, data);
     return { data, fetchedAt: Date.now(), fromCache: false, stale: false, error: null };
   } catch (error) {
@@ -51,13 +52,6 @@ async function fetchLaunchesInner(force: boolean): Promise<CachedResult<LaunchDa
   }
 }
 
-function retryAtFromError(error: unknown): number | undefined {
-  if (!(error instanceof HttpError) || error.retryAfterSeconds === null) {
-    return undefined;
-  }
-  return Date.now() + error.retryAfterSeconds * 1000;
-}
-
 function describeLaunchError(error: unknown): string {
   if (error instanceof HttpError && error.status === 429) {
     const suffix = error.retryAfterSeconds ? ` Retry-After: ${error.retryAfterSeconds} saniye.` : "";
@@ -69,12 +63,78 @@ function describeLaunchError(error: unknown): string {
   return "Fırlatma verisi alınamadı.";
 }
 
-function parseLaunchResponse(value: unknown): LaunchItem[] {
-  if (!isRecord(value)) {
-    return [];
+export function parseLaunchResponse(value: unknown): LaunchItem[] {
+  if (!isRecord(value) || !Array.isArray(value.results)) {
+    throw new Error("Launch Library 2 yanıtı beklenen biçimde değil.");
   }
-  const results = arrayValue(value.results) ?? [];
-  return results.map(parseLaunch).filter((item): item is LaunchItem => item !== null);
+  const results = value.results as unknown[];
+  const parsed = results.map(parseLaunch).filter((item): item is LaunchItem => item !== null);
+  if (results.length > 0 && parsed.length === 0) {
+    throw new Error("Launch Library 2 yanıtındaki kayıtlar tanınamadı.");
+  }
+  return parsed;
+}
+
+export function findNextLaunch(launches: LaunchItem[], now: number): LaunchItem | undefined {
+  return launches.find(item => item.net !== null && Date.parse(item.net) > now);
+}
+
+export function launchNeedingWebcast(launches: LaunchItem[], now: number): LaunchItem | undefined {
+  const next = findNextLaunch(launches, now);
+  return next && next.webcastUrl === null ? next : undefined;
+}
+
+export const webcastLookupCooldownMs = 6 * 60 * 60 * 1000;
+const webcastLookupAttempts = new Map<string, number>();
+
+export function shouldAttemptWebcastLookup(
+  lastAttemptAt: number | undefined,
+  now: number,
+  cooldownMs = webcastLookupCooldownMs
+): boolean {
+  return lastAttemptAt === undefined || now - lastAttemptAt >= cooldownMs;
+}
+
+export function mergeKnownWebcasts(launches: LaunchItem[], known: LaunchItem[]): LaunchItem[] {
+  const webcastsById = new Map(
+    known.filter(item => item.webcastUrl !== null).map(item => [item.id, item.webcastUrl] as const)
+  );
+  return launches.map(item => (
+    item.webcastUrl === null
+      ? { ...item, webcastUrl: webcastsById.get(item.id) ?? null }
+      : item
+  ));
+}
+
+async function withNextWebcast(launches: LaunchItem[], host: string): Promise<LaunchItem[]> {
+  const now = Date.now();
+  const target = launchNeedingWebcast(launches, now);
+  if (!target) {
+    return launches;
+  }
+  if (!shouldAttemptWebcastLookup(webcastLookupAttempts.get(target.id), now)) {
+    return launches;
+  }
+  webcastLookupAttempts.set(target.id, now);
+  try {
+    const detail = await fetchJson(`${host}/2.3.0/launches/${encodeURIComponent(target.id)}/?format=json`);
+    const webcastUrl = webcastUrlFromDetail(detail);
+    if (!webcastUrl) {
+      return launches;
+    }
+    return launches.map(item => (item.id === target.id ? { ...item, webcastUrl } : item));
+  } catch {
+    return launches;
+  }
+}
+
+function webcastUrlFromDetail(value: unknown): string | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const videos = arrayValue(value.vid_urls) ?? arrayValue(value.vidURLs) ?? [];
+  const firstVideo = videos.find(isRecord);
+  return firstVideo ? stringValue(firstVideo.url) : null;
 }
 
 function parseLaunch(value: unknown): LaunchItem | null {
@@ -95,8 +155,7 @@ function parseLaunch(value: unknown): LaunchItem | null {
   const lsp = isRecord(value.launch_service_provider) ? value.launch_service_provider : null;
   const orbit = mission && isRecord(mission.orbit) ? mission.orbit : null;
   const image = isRecord(value.image) ? value.image : null;
-  const webcast = isRecord(value.webcast_live) ? value.webcast_live : null;
-  const vidUrls = arrayValue(value.vidURLs) ?? [];
+  const vidUrls = arrayValue(value.vidURLs) ?? arrayValue(value.vid_urls) ?? [];
   const firstVideo = vidUrls.find(isRecord);
   const videoUrl = firstVideo ? stringValue(firstVideo.url) : null;
 
@@ -113,7 +172,7 @@ function parseLaunch(value: unknown): LaunchItem | null {
     orbit: stringValue(orbit?.name),
     missionDescription: stringValue(mission?.description),
     imageUrl: stringValue(image?.image_url),
-    webcastUrl: stringValue(webcast?.url) ?? videoUrl
+    webcastUrl: videoUrl
   };
 }
 

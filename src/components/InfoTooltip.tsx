@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { shouldOpenTooltipOnClick } from "@/utils/tooltipInteraction";
 
 interface Props {
   content: string;
@@ -14,7 +15,8 @@ interface Props {
 export function InfoTooltip({ content, label = "Bilgi" }: Props) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const tooltipId = useRef(`tooltip-${Math.random().toString(36).slice(2)}`);
+  const wrapperRef = useRef<HTMLSpanElement>(null);
+  const tooltipId = useId();
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -24,34 +26,47 @@ export function InfoTooltip({ content, label = "Bilgi" }: Props) {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
     };
-    const handleClickOutside = (event: MouseEvent) => {
-      if (buttonRef.current && !buttonRef.current.contains(event.target as Node)) {
+    const handlePointerDown = (event: PointerEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
         close();
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handlePointerDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("pointerdown", handlePointerDown);
     };
   }, [open, close]);
 
   return (
-    <span className="info-tooltip-wrap" style={{ display: "inline-flex", alignItems: "center" }}>
+    <span
+      ref={wrapperRef}
+      className="info-tooltip-wrap"
+      onPointerEnter={event => {
+        if (event.pointerType === "mouse") setOpen(true);
+      }}
+      onPointerLeave={event => {
+        if (event.pointerType === "mouse" && !wrapperRef.current?.contains(document.activeElement)) setOpen(false);
+      }}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
       <button
         ref={buttonRef}
         type="button"
         className="info-tooltip-btn"
         aria-label={label}
-        aria-describedby={open ? tooltipId.current : undefined}
+        aria-describedby={tooltipId}
         aria-expanded={open}
-        onClick={() => setOpen(previous => !previous)}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onClick={event => {
+          if (shouldOpenTooltipOnClick(event.nativeEvent instanceof PointerEvent ? event.nativeEvent.pointerType : "", event.detail)) {
+            setOpen(true);
+          }
+        }}
       >
         {/* Inline SVG — ℹ ikonu */}
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" focusable="false">
@@ -60,15 +75,13 @@ export function InfoTooltip({ content, label = "Bilgi" }: Props) {
           <circle cx="7" cy="4" r="0.9" fill="currentColor" />
         </svg>
       </button>
-      {open && (
-        <span
-          id={tooltipId.current}
-          role="tooltip"
-          className="info-tooltip-bubble"
-        >
-          {content}
-        </span>
-      )}
+      <span
+        id={tooltipId}
+        role="tooltip"
+        className={open ? "info-tooltip-bubble" : "sr-only"}
+      >
+        {content}
+      </span>
     </span>
   );
 }

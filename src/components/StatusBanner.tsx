@@ -9,9 +9,22 @@ export function StatusBanner({ online, staleSources }: Props) {
   }
 
   return (
-    <div className="status-banner mx-auto mt-4 max-w-[1440px]" role="status" aria-live="polite">
-      {!online && <strong>Çevrimdışı: Ağ bağlantısı yok. Aşağıdaki veriler önbellekten geliyor.</strong>}
-      {staleSources.length > 0 && <span>Bayat veri uyarısı: {staleSources.join(", ")}</span>}
+    <div
+      className={online ? "status-banner status-banner-stale mx-auto mt-4 max-w-[1440px]" : "status-banner mx-auto mt-4 max-w-[1440px]"}
+      role="status"
+      aria-live="polite"
+    >
+      {!online && (
+        <>
+          <span className="status-pill warn">Çevrimdışı</span>
+          <strong>Ağ bağlantısı yok. Önbellekte kayıtlı veriler gösteriliyor.</strong>
+        </>
+      )}
+      {staleSources.length > 0 && (
+        <span className="text-sm">
+          {!online ? "· " : ""}Bayat önbellek: <strong>{staleSources.join(", ")}</strong> — uygun olduğunda yenileyebilirsiniz.
+        </span>
+      )}
     </div>
   );
 }

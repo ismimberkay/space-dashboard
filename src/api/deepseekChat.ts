@@ -20,9 +20,10 @@ export interface DeepSeekChatRequest {
 interface DeepSeekChatResponse {
   answer: string;
   mode: ChatAnswerMode;
-  /** Doğrulanmış modda web aramasından gerçekten sonuç alındı mı? Hızlı modda her zaman false. */
+  /** Kaynak karşılaştırmalı modda web özeti sonuçları alınabildi mi? Hızlı modda her zaman false. */
   webChecked: boolean;
   verificationNote: string | null;
+  truncated: boolean;
 }
 
 interface SearchResult {
@@ -42,7 +43,7 @@ export function currentChatMode(now = Date.now()): ChatAnswerMode {
 
 export async function askDeepSeek({ apiKey, question, history, context, signal }: DeepSeekChatRequest): Promise<DeepSeekChatResponse> {
   const mode = currentChatMode(Date.now());
-  const verificationResults = mode === "verified" ? await verifyWithWebSearch(question, context, signal) : [];
+  const verificationResults = mode === "verified" ? await fetchWebSummaries(question, signal) : [];
   const messages = buildMessages(question, history, context, mode, verificationResults);
   const raw = await fetch(deepSeekEndpoint, {
     method: "POST",
@@ -65,17 +66,18 @@ export async function askDeepSeek({ apiKey, question, history, context, signal }
   }
 
   const parsed: unknown = await raw.json();
-  const answer = extractAssistantMessage(parsed);
+  const { answer, truncated } = extractAssistantMessage(parsed);
   const webChecked = mode === "verified" && verificationResults.length > 0;
   return {
     answer,
+    truncated,
     mode,
     webChecked,
     verificationNote: mode !== "verified"
       ? null
       : webChecked
-        ? "Yanıt öncesi web kaynağıyla karşılaştırıldı. Fark varsa yanıtta belirtildi."
-        : "Web araması sonuç vermedi; bu yanıt yalnızca site verisine dayanıyor ve doğrulanmadı."
+        ? "Web özeti bulundu (DuckDuckGo Instant Answer / Wikipedia). Bu bağımsız bir doğrulama değildir; yalnızca ek bağlamdır."
+        : "Web özeti bulunamadı; bu yanıt yalnızca site verisine dayanıyor."
   };
 }
 
@@ -89,7 +91,7 @@ function buildMessages(
   const recentHistory = history.slice(-6).map(message => ({ role: message.role, content: limitText(message.content, 2400) }));
   const contextText = serializeContext(context);
   const verificationText = verificationResults.length === 0
-    ? "Web doğrulama sonucu yok veya arama başarısız. Site verisini ana kaynak kabul et; doğrulama yapıldığını iddia etme ve yanıtın web ile kontrol edilemediğini kullanıcıya kısaca belirt."
+    ? "Web özeti sonucu yok veya alınamadı. Site verisini ana kaynak kabul et; web ile doğrulama yapıldığını iddia etme."
     : verificationResults.map((item, index) => `${index + 1}. ${limitText(item.title, 200)}\n${limitText(item.url, 500)}\n${limitText(item.snippet, 1200)}`).join("\n\n");
 
   return [
@@ -101,12 +103,12 @@ function buildMessages(
         "Yanıtları Türkçe, kısa ve doğrudan ver.",
         mode === "fast"
           ? "Çalışma modu: Hızlı mod. Yalnızca site verisini kullan; dış kaynak kontrolü yapıldığını iddia etme."
-          : "Çalışma modu: Doğrulanmış mod. Site verisini web doğrulama sonuçlarıyla karşılaştır. Tutarsızlık varsa 'site verisiyle güncel kaynak arasında fark var' diye açıkça belirt."
+          : "Çalışma modu: Kaynak karşılaştırmalı mod. Web özeti sonuçları varsa site verisiyle karşılaştır. Bu sonuçlar DuckDuckGo Instant Answer veya Wikipedia özetidir; bağımsız doğrulama değildir, bunu iddia etme. Fark varsa 'site verisiyle web özeti arasında fark var' diye belirt."
       ].join("\n")
     },
     {
       role: "user",
-      content: `SITE BAĞLAMI\n${contextText}\n\nWEB DOĞRULAMA\n${verificationText}`
+      content: `SITE BAĞLAMI\n${contextText}\n\nWEB ÖZETİ (bağımsız doğrulama değil)\n${verificationText}`
     },
     ...recentHistory,
     { role: "user", content: question }
@@ -170,12 +172,11 @@ export function serializeContext(context: DashboardContextData): string {
   }, null, 2);
 }
 
-async function verifyWithWebSearch(question: string, context: DashboardContextData, signal?: AbortSignal): Promise<SearchResult[]> {
-  const nextLaunch = context.upcomingLaunches[0]?.name ?? "upcoming rocket launches";
-  const query = [question, nextLaunch, "ISS pass", context.location.name].join(" ").slice(0, 240);
+async function fetchWebSummaries(question: string, signal?: AbortSignal): Promise<SearchResult[]> {
+  const query = question.slice(0, 240);
   const urls = [
     `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_redirect=1&no_html=1`,
-    `https://en.wikipedia.org/api/rest_v1/page/summary/International_Space_Station`
+    "https://en.wikipedia.org/api/rest_v1/page/summary/International_Space_Station"
   ];
 
   const results = await Promise.allSettled(urls.map(url => fetch(url, { signal }).then(response => response.ok ? response.json() as Promise<unknown> : null)));
@@ -202,7 +203,7 @@ function parseSearchPayload(value: unknown): SearchResult[] {
   return [...direct, ...related];
 }
 
-function extractAssistantMessage(value: unknown): string {
+function extractAssistantMessage(value: unknown): { answer: string; truncated: boolean } {
   if (!value || typeof value !== "object") {
     throw new Error("DeepSeek yanıtı beklenen biçimde değil.");
   }
@@ -210,12 +211,12 @@ function extractAssistantMessage(value: unknown): string {
   if (!Array.isArray(choices)) {
     throw new Error("DeepSeek yanıtında choices alanı yok.");
   }
-  const first = choices[0] as { message?: { content?: unknown } } | undefined;
+  const first = choices[0] as { finish_reason?: unknown; message?: { content?: unknown } } | undefined;
   const content = first?.message?.content;
   if (typeof content !== "string" || content.trim().length === 0) {
     throw new Error("DeepSeek boş yanıt döndürdü.");
   }
-  return content.trim();
+  return { answer: content.trim(), truncated: first?.finish_reason === "length" };
 }
 
 function limitText(value: string, maxLength: number): string {
@@ -227,5 +228,5 @@ function stringValue(value: unknown): string | null {
 }
 
 export function chatModeLabel(mode: ChatAnswerMode): string {
-  return mode === "fast" ? "Hızlı mod (site verisi)" : "Doğrulanmış mod (web ile kontrol edildi)";
+  return mode === "fast" ? "Hızlı mod (site verisi)" : "Kaynak karşılaştırmalı mod (site verisi + web özeti)";
 }

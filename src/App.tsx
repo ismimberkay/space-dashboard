@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchLaunches } from "./api/launches";
-import { fetchIssOmm } from "./api/omm";
-import { fetchWeather } from "./api/weather";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchLaunches, launchCacheTtlMs } from "./api/launches";
+import { fetchIssOmm, ommCacheTtlMs } from "./api/omm";
+import { fetchWeather, weatherCacheTtlMs } from "./api/weather";
 import { Dashboard } from "./components/Dashboard";
 import { SpaceBackdrop } from "./components/SpaceBackdrop";
 import { PreferencesProvider, usePreferences } from "./context/PreferencesContext";
+import { useAutoRefresh } from "./hooks/useAutoRefresh";
 import { useLocalStorage } from "./hooks/useLocalStorage";
 import type { CachedResult, LaunchData, LocationInfo, OmmRecord, WeatherData } from "./types";
 import { isRecord, numberValue, stringValue } from "./utils/guards";
@@ -55,6 +56,11 @@ function AppContent() {
   const [launchLoading, setLaunchLoading] = useState(false);
   const [ommLoading, setOmmLoading] = useState(false);
   const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherRefreshKey, setWeatherRefreshKey] = useState(0);
+  const [launchRefreshKey, setLaunchRefreshKey] = useState(0);
+  const [ommRefreshKey, setOmmRefreshKey] = useState(0);
+  const refreshWeather = useCallback(() => setWeatherRefreshKey(value => value + 1), []);
+  const weatherControllerRef = useRef<AbortController | null>(null);
 
   const displayTimezone = utcMode ? "UTC" : safeTimezone(location.timezone);
 
@@ -79,30 +85,78 @@ function AppContent() {
     loadOmm(false);
   }, [loadLaunches, loadOmm]);
 
-  useEffect(() => {
+  useAutoRefresh({
+    run: () => loadLaunches(true),
+    intervalMs: launchCacheTtlMs,
+    resetKey: launchRefreshKey,
+    retryAt: launches.retryAt
+  });
+
+  useAutoRefresh({
+    run: () => loadOmm(true),
+    intervalMs: ommCacheTtlMs,
+    resetKey: ommRefreshKey,
+    retryAt: omm.retryAt
+  });
+
+  const loadWeather = useCallback((force: boolean) => {
+    weatherControllerRef.current?.abort();
     const controller = new AbortController();
+    weatherControllerRef.current = controller;
+    const { signal } = controller;
     setWeatherLoading(true);
-    void fetchWeather(location, { signal: controller.signal })
+    void fetchWeather(location, { signal, force })
       .then(result => {
-        if (!controller.signal.aborted) {
+        if (!signal.aborted) {
           setWeather(result);
         }
       })
       .catch(error => {
-        if (!controller.signal.aborted) {
+        if (!signal.aborted) {
           setWeather(current => ({ ...current, error: error instanceof Error ? error.message : "Hava durumu alınamadı." }));
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (!signal.aborted) {
           setWeatherLoading(false);
         }
       });
-    return () => controller.abort();
-  }, [location.latitude, location.longitude, location.elevationMeters, location.timezone]);
+  }, [location]);
 
-  const refreshLaunches = useCallback(() => loadLaunches(true), [loadLaunches]);
-  const refreshOmm = useCallback(() => loadOmm(true), [loadOmm]);
+  useEffect(() => {
+    loadWeather(weatherRefreshKey > 0);
+    return () => {
+      weatherControllerRef.current?.abort();
+    };
+  }, [loadWeather, weatherRefreshKey]);
+
+  useAutoRefresh({
+    run: () => loadWeather(true),
+    intervalMs: weatherCacheTtlMs,
+    resetKey: `${location.latitude.toFixed(4)},${location.longitude.toFixed(4)},${weatherRefreshKey}`,
+    retryAt: weather.retryAt
+  });
+
+  const refreshLaunches = useCallback(() => {
+    setLaunchRefreshKey(value => value + 1);
+    loadLaunches(true);
+  }, [loadLaunches]);
+  const refreshOmm = useCallback(() => {
+    setOmmRefreshKey(value => value + 1);
+    loadOmm(true);
+  }, [loadOmm]);
+  const refreshAll = useCallback(() => {
+    const now = Date.now();
+    if (!launchLoading && !(typeof launches.retryAt === "number" && launches.retryAt > now)) {
+      refreshLaunches();
+    }
+    if (!ommLoading && !(typeof omm.retryAt === "number" && omm.retryAt > now)) {
+      refreshOmm();
+    }
+    if (!weatherLoading && !(typeof weather.retryAt === "number" && weather.retryAt > now)) {
+      refreshWeather();
+    }
+  }, [launchLoading, launches.retryAt, ommLoading, omm.retryAt, weatherLoading, weather.retryAt, refreshLaunches, refreshOmm, refreshWeather]);
   const appClass = useMemo(() => appThemeClass(resolvedTheme, nightVision), [resolvedTheme, nightVision]);
 
   // Tema ve gece görüşü sınıfları <html> üzerinde tutulur; böylece Tailwind'in
@@ -131,6 +185,8 @@ function AppContent() {
           weatherLoading={weatherLoading}
           refreshLaunches={refreshLaunches}
           refreshOmm={refreshOmm}
+          refreshWeather={refreshWeather}
+          refreshAll={refreshAll}
         />
       </div>
     </div>

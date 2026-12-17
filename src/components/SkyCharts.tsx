@@ -1,4 +1,5 @@
 import type { BodySampleWithBody, IssPass } from "../types";
+import { compassDirection } from "../utils/direction";
 import { clamp } from "../utils/math";
 
 export function IssPolarChart({ pass }: { pass: IssPass }) {
@@ -11,7 +12,12 @@ export function IssPolarChart({ pass }: { pass: IssPass }) {
   const end = points[points.length - 1];
 
   return (
-    <svg className="sky-chart" viewBox="0 0 240 240" role="img" aria-label="ISS gökyüzü geçiş grafiği">
+    <svg
+      className="sky-chart"
+      viewBox="0 0 240 240"
+      role="img"
+      aria-label={`ISS ufuk grafiği; yükseklik halkaları, yön ve ${pass.path.length} hesaplama noktası. Kesikli yol gökyüzündeki tüm geçişi, renkli yol karanlıkta görünür bölümü gösterir.`}
+    >
       <circle cx="120" cy="120" r="100" />
       <circle cx="120" cy="120" r="50" />
       <line x1="120" y1="20" x2="120" y2="220" />
@@ -31,7 +37,12 @@ export function IssPolarChart({ pass }: { pass: IssPass }) {
 
 export function PlanetSkyMap({ samples }: { samples: BodySampleWithBody[] }) {
   return (
-    <svg className="sky-chart" viewBox="0 0 240 240" role="img" aria-label="Şu anda ufkun üstündeki cisimler">
+    <svg
+      className="sky-chart"
+      viewBox="0 0 240 240"
+      role="img"
+      aria-label={`Gökyüzü kutupsal haritası. N kuzey, E doğu, S güney, W batı; merkez başucu yönünü gösterir. Ufkun üstündeki cisimler: ${samples.length > 0 ? samples.map(sample => `${sample.body}, ${compassDirection(sample.azimuth)}, ${Math.round(sample.altitude)} derece yüksekte`).join("; ") : "yok"}.`}
+    >
       <circle cx="120" cy="120" r="100" />
       <circle cx="120" cy="120" r="50" />
       <line x1="120" y1="20" x2="120" y2="220" />

@@ -31,7 +31,7 @@ export function buildPlanetReport(location: LocationInfo, now: number): PlanetRe
   const tonight = tonightWindow(location, now);
   const current = currentSky(observer, now);
 
-  if (tonight.status !== "normal") {
+  if (tonight.status === "polar-day") {
     return {
       tonight,
       bodies: bodies.map(body => emptyObservation(body, tonight.message ?? "Gece penceresi hesaplanamadı.")),
@@ -56,7 +56,7 @@ export function tonightWindow(location: LocationInfo, now: number): TonightWindo
 
   if (isNightNow) {
     const sunrise = searchSunrise(location, now, 2);
-    const previousSunset = searchSunset(location, now - 36 * 3600000, 2);
+    const previousSunset = searchSunset(location, now - 24 * 3600000, 2);
 
     if (sunrise === null) {
       return {

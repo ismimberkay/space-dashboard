@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { predictIssPasses } from "../astro/iss";
+import { predictIssPasses, upcomingPasses } from "../astro/iss";
 import { isInEarthShadow, sunDirectionEquatorOfDate } from "../astro/shadow";
-import type { LocationInfo } from "../types";
+import { bestVisiblePass } from "../utils/issPresentation";
+import type { IssPass, LocationInfo } from "../types";
 import { issFixture } from "./fixtures";
 
 const adana: LocationInfo = {
@@ -14,6 +15,32 @@ const adana: LocationInfo = {
 };
 
 describe("ISS", () => {
+  it("selects the highest visible pass as the recommended one", () => {
+    const pass = (id: string, maxElevation: number, hasVisibleSegment: boolean): IssPass => ({
+      id,
+      start: 1,
+      peak: 2,
+      end: 3,
+      startAzimuth: 0,
+      peakAzimuth: 0,
+      endAzimuth: 0,
+      maxElevation,
+      visibleDurationSeconds: 0,
+      visibleStart: hasVisibleSegment ? 1 : null,
+      visibleEnd: hasVisibleSegment ? 2 : null,
+      quality: "Good",
+      cloudCover: null,
+      path: [],
+      hasVisibleSegment
+    });
+
+    expect(bestVisiblePass([
+      pass("low", 24, true),
+      pass("hidden-high", 86, false),
+      pass("high", 73, true)
+    ])?.id).toBe("high");
+  });
+
   it("classifies a satellite on the Sun side as illuminated", () => {
     const time = Date.parse("2026-12-07T12:00:00Z");
     const sun = sunDirectionEquatorOfDate(time);
@@ -89,6 +116,17 @@ describe("ISS", () => {
         expect(pass.visibleDurationSeconds).toBe(0);
       }
     }
+  });
+
+  it("filters out passes that already ended", () => {
+    const passes = predictIssPasses(issFixture, adana, null, Date.parse("2026-12-07T00:00:00Z"));
+    const cutoff = passes[1]?.end ?? 0;
+    const upcoming = upcomingPasses(passes, cutoff);
+
+    expect(upcoming.every(pass => pass.end > cutoff)).toBe(true);
+    expect(upcoming.length).toBe(Math.max(0, passes.length - 2));
+    expect(passes[0]).toBeDefined();
+    expect(passes.every(pass => pass.end <= cutoff || upcoming.includes(pass))).toBe(true);
   });
 
   it("produces unique pass identifiers", () => {

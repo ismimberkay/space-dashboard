@@ -10,6 +10,13 @@ export class HttpError extends Error {
   }
 }
 
+export function retryAtFromError(error: unknown): number | undefined {
+  if (!(error instanceof HttpError) || error.retryAfterSeconds === null) {
+    return undefined;
+  }
+  return Date.now() + error.retryAfterSeconds * 1000;
+}
+
 export interface FetchJsonOptions {
   signal?: AbortSignal;
   timeoutMs?: number;

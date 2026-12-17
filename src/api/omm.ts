@@ -1,10 +1,10 @@
 import * as satellite from "satellite.js";
 import { readCache, resultFromCache, writeCache } from "./cache";
-import { fetchJson } from "./fetchJson";
+import { fetchJson, HttpError, retryAtFromError } from "./fetchJson";
 import type { CachedResult, OmmRecord } from "../types";
 import { isRecord, numberValue, stringValue } from "../utils/guards";
 
-const ttlMs = 2 * 60 * 60 * 1000;
+export const ommCacheTtlMs = 2 * 60 * 60 * 1000;
 const key = "space-dashboard.iss-omm.v1";
 let inFlight: Promise<CachedResult<OmmRecord>> | null = null;
 
@@ -20,8 +20,8 @@ export function fetchIssOmm(force: boolean): Promise<CachedResult<OmmRecord>> {
 
 async function fetchIssOmmInner(force: boolean): Promise<CachedResult<OmmRecord>> {
   const cached = readCache(localStorage, key, isOmmRecord);
-  if (!force && cached && Date.now() - cached.savedAt < ttlMs) {
-    return resultFromCache(cached, ttlMs);
+  if (!force && cached && Date.now() - cached.savedAt < ommCacheTtlMs) {
+    return resultFromCache(cached, ommCacheTtlMs);
   }
   try {
     const raw = await fetchJson(issOmmEndpoint());
@@ -36,7 +36,8 @@ async function fetchIssOmmInner(force: boolean): Promise<CachedResult<OmmRecord>
         fetchedAt: cached.savedAt,
         fromCache: true,
         stale: true,
-        error: error instanceof Error ? error.message : "ISS yörünge elemanları alınamadı."
+        error: describeOmmError(error),
+        retryAt: retryAtFromError(error)
       };
     }
     return {
@@ -44,9 +45,24 @@ async function fetchIssOmmInner(force: boolean): Promise<CachedResult<OmmRecord>
       fetchedAt: null,
       fromCache: false,
       stale: false,
-      error: error instanceof Error ? error.message : "ISS yörünge elemanları alınamadı."
+      error: describeOmmError(error),
+      retryAt: retryAtFromError(error)
     };
   }
+}
+
+function describeOmmError(error: unknown): string {
+  if (error instanceof HttpError) {
+    if (error.status === 429) {
+      const suffix = error.retryAfterSeconds ? ` Retry-After: ${error.retryAfterSeconds} saniye.` : "";
+      return `CelesTrak hız sınırı döndürdü.${suffix}`;
+    }
+    return `CelesTrak isteği HTTP ${error.status} ile başarısız oldu.`;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "ISS yörünge elemanları alınamadı.";
 }
 
 function issOmmEndpoint(): string {

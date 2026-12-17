@@ -1,26 +1,28 @@
 import { readCache, resultFromCache, writeCache } from "./cache";
-import { fetchJson } from "./fetchJson";
+import { fetchJson, HttpError, retryAtFromError } from "./fetchJson";
 import type { CachedResult, LocationInfo, WeatherData, WeatherHour } from "../types";
 import { arrayValue, isRecord, numberValue, stringValue } from "../utils/guards";
 import { isValidTimezone, safeTimezone } from "../utils/time";
 
-const ttlMs = 60 * 60 * 1000;
+export const weatherCacheTtlMs = 60 * 60 * 1000;
 
 export interface FetchWeatherOptions {
   signal?: AbortSignal;
+  force?: boolean;
 }
 
 export async function fetchWeather(location: LocationInfo, options: FetchWeatherOptions = {}): Promise<CachedResult<WeatherData>> {
   const key = cacheKey(location);
   const cached = readCache(localStorage, key, isWeatherData);
-  if (cached && Date.now() - cached.savedAt < ttlMs) {
-    return resultFromCache(cached, ttlMs);
+  if (!options.force && cached && Date.now() - cached.savedAt < weatherCacheTtlMs) {
+    return resultFromCache(cached, weatherCacheTtlMs);
   }
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${location.latitude}&longitude=${location.longitude}&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high&timezone=auto&timeformat=unixtime&forecast_days=7`;
     const raw = await fetchJson(url, { signal: options.signal });
     const data = parseWeather(raw);
     writeCache(localStorage, key, data);
+    pruneWeatherCaches(key);
     return { data, fetchedAt: Date.now(), fromCache: false, stale: false, error: null };
   } catch (error) {
     if (isAbortError(error)) {
@@ -32,7 +34,8 @@ export async function fetchWeather(location: LocationInfo, options: FetchWeather
         fetchedAt: cached.savedAt,
         fromCache: true,
         stale: true,
-        error: error instanceof Error ? error.message : "Hava durumu alınamadı."
+        error: describeWeatherError(error),
+        retryAt: retryAtFromError(error)
       };
     }
     return {
@@ -40,8 +43,38 @@ export async function fetchWeather(location: LocationInfo, options: FetchWeather
       fetchedAt: null,
       fromCache: false,
       stale: false,
-      error: error instanceof Error ? error.message : "Hava durumu alınamadı."
+      error: describeWeatherError(error),
+      retryAt: retryAtFromError(error)
     };
+  }
+}
+
+function describeWeatherError(error: unknown): string {
+  if (error instanceof HttpError) {
+    if (error.status === 429) {
+      const suffix = error.retryAfterSeconds ? ` Retry-After: ${error.retryAfterSeconds} saniye.` : "";
+      return `Open-Meteo hız sınırı döndürdü.${suffix}`;
+    }
+    return `Open-Meteo isteği HTTP ${error.status} ile başarısız oldu.`;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "Hava durumu alınamadı.";
+}
+
+function pruneWeatherCaches(currentKey: string): void {
+  try {
+    const staleKeys: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const itemKey = localStorage.key(index);
+      if (itemKey && itemKey.startsWith("space-dashboard.weather.") && itemKey !== currentKey) {
+        staleKeys.push(itemKey);
+      }
+    }
+    staleKeys.forEach(itemKey => localStorage.removeItem(itemKey));
+  } catch {
+    // Storage may be unavailable.
   }
 }
 

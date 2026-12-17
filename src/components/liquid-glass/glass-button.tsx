@@ -88,13 +88,14 @@ export function GlassButton({
     const childProps: ChildProps = {
       ...(rest as ChildProps),
       "data-glass-tempo": tempo,
+      "data-glass-host": "",
       className: `${classes} ${childClassName} ${className}`.trim(),
     };
     return cloneElement(child, childProps, content(child.props.children));
   }
 
   return (
-    <button ref={ref} data-glass-tempo={tempo} type={type} className={`${classes} ${className}`.trim()} {...rest}>
+    <button ref={ref} data-glass-tempo={tempo} data-glass-host="" type={type} className={`${classes} ${className}`.trim()} {...rest}>
       {content(children)}
     </button>
   );

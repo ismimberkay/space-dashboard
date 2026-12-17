@@ -16,7 +16,7 @@ interface WorkerResult {
  * önemli olan kısımları (alınan saat) bağımlılık olarak izleniyor:
  * weather.fetchedAt değişince veriler değişmiş demektir.
  */
-export function useIssWorker(omm: OmmRecord | null, location: LocationInfo, weather: WeatherData | null): WorkerResult {
+export function useIssWorker(omm: OmmRecord | null, location: LocationInfo, weather: WeatherData | null, now: number): WorkerResult {
   const [passes, setPasses] = useState<IssPass[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +76,7 @@ export function useIssWorker(omm: OmmRecord | null, location: LocationInfo, weat
       // gönderiliyor; böylece postMessage structured clone gereksiz büyük veri
       // göndermez. Worker zaten kendi kopyasını aldığı için referans önemli değil.
       weather,
-      now: Date.now()
+      now
     };
     worker.postMessage(request);
 
@@ -89,7 +89,7 @@ export function useIssWorker(omm: OmmRecord | null, location: LocationInfo, weat
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [omm, location.latitude, location.longitude, location.elevationMeters, weatherFetchedAt]);
+  }, [omm, location.latitude, location.longitude, location.elevationMeters, weatherFetchedAt, now]);
 
   return { passes, loading, error };
 }

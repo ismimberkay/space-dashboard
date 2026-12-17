@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cloudCoverNear, findMoon } from "../utils/summary";
+import { cloudCoverNear, findMoon, observationCondition } from "../utils/summary";
 import type { PlanetReport, WeatherData } from "../types";
 import { emptyPlanetReport } from "../astro/planets";
 
@@ -70,5 +70,55 @@ describe("findMoon", () => {
     const report = emptyPlanetReport(Date.now());
     const noMoon: PlanetReport = { ...report, bodies: report.bodies.filter(b => b.body !== "Moon") };
     expect(findMoon(noMoon)).toBeUndefined();
+  });
+});
+
+describe("observationCondition", () => {
+  it("reports polar-day as closed for night observation", () => {
+    expect(
+      observationCondition({
+        tonightStatus: "polar-day",
+        cloudCover: 10,
+        observablePlanets: 3,
+        visibleIssCount: 1
+      })
+    ).toEqual({
+      tone: "low",
+      label: "Gece penceresi yok",
+      detail: "Güneş ufkun altına yeterince inmiyor."
+    });
+  });
+
+  it("warns when cloud cover is heavy", () => {
+    const result = observationCondition({
+      tonightStatus: "normal",
+      cloudCover: 85,
+      observablePlanets: 4,
+      visibleIssCount: 2
+    });
+    expect(result.tone).toBe("low");
+    expect(result.label).toBe("Yoğun bulutlu");
+  });
+
+  it("reports good conditions when sky is clear and targets exist", () => {
+    const result = observationCondition({
+      tonightStatus: "normal",
+      cloudCover: 15,
+      observablePlanets: 3,
+      visibleIssCount: 1
+    });
+    expect(result.tone).toBe("good");
+    expect(result.label).toBe("Gözleme uygun");
+  });
+
+  it("reports partly cloudy when cloud cover is moderate", () => {
+    const result = observationCondition({
+      tonightStatus: "normal",
+      cloudCover: 55,
+      observablePlanets: 2,
+      visibleIssCount: 0
+    });
+    expect(result.tone).toBe("mid");
+    expect(result.label).toBe("Parçalı bulutlu");
   });
 });

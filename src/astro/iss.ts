@@ -15,6 +15,10 @@ interface LookResult {
   velocity: EciVec3<KilometerPerSecond>;
 }
 
+export function upcomingPasses(passes: IssPass[], now: number): IssPass[] {
+  return passes.filter(pass => pass.end > now);
+}
+
 export function predictIssPasses(omm: OmmRecord, location: LocationInfo, weather: WeatherData | null, now: number): IssPass[] {
   const satrec = satrecFor(omm);
   const end = now + 7 * 86400000;

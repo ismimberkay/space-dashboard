@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from "react";
+import { upcomingPasses } from "@/astro/iss";
 import { emptyPlanetReport } from "@/astro/planets";
 import { ommEpochAgeDays } from "@/api/omm";
 import { useInterval } from "@/hooks/useInterval";
@@ -29,6 +30,8 @@ interface Props {
   weatherLoading: boolean;
   refreshLaunches: () => void;
   refreshOmm: () => void;
+  refreshWeather: () => void;
+  refreshAll: () => void;
 }
 
 const minuteMs = 60 * 1000;
@@ -52,8 +55,9 @@ export const Dashboard = memo(function Dashboard(props: Props) {
   // ISS geçiş hesabı artık Dashboard seviyesinde tek kez yapılır; hem
   // IssPanel hem SummaryPanel hem ChatBox aynı sonucu kullanır.
   const ommTooOld = props.omm.data ? ommEpochAgeDays(props.omm.data) > 14 : false;
-  const issWorker = useIssWorker(ommTooOld ? null : props.omm.data, props.location, props.weather.data);
-  const visibleIssPasses = useMemo(() => issWorker.passes.filter(pass => pass.hasVisibleSegment), [issWorker.passes]);
+  const issWorker = useIssWorker(ommTooOld ? null : props.omm.data, props.location, props.weather.data, reportTime);
+  const upcomingIssPasses = useMemo(() => upcomingPasses(issWorker.passes, now), [issWorker.passes, now]);
+  const visibleIssPasses = useMemo(() => upcomingIssPasses.filter(pass => pass.hasVisibleSegment), [upcomingIssPasses]);
 
   const staleSources = useMemo(() => {
     const sources: string[] = [];
@@ -67,35 +71,54 @@ export const Dashboard = memo(function Dashboard(props: Props) {
     location: props.location,
     timezone: props.displayTimezone,
     upcomingLaunches: props.launches.data?.launches ?? [],
-    issPasses: issWorker.passes,
+    issPasses: upcomingIssPasses,
     visibleIssPasses,
     planetReport,
     weather: props.weather.data,
     generatedAt: now
-  }), [props.location, props.displayTimezone, props.launches.data, issWorker.passes, visibleIssPasses, planetReport, props.weather.data, now]);
+  }), [props.location, props.displayTimezone, props.launches.data, upcomingIssPasses, visibleIssPasses, planetReport, props.weather.data, now]);
 
   const chatReady = deepSeekApiKey.trim().length > 0;
 
   return (
     <>
+      <a className="skip-link" href="#main-content">İçeriğe atla</a>
       <TopBar location={props.location} timezone={props.displayTimezone} />
       <StatusBanner online={online} staleSources={staleSources} />
-      <main className={`shell mx-auto max-w-[1440px]${simpleMode ? " simple-mode" : ""}`}>
+      <main id="main-content" tabIndex={-1} className={`shell mx-auto max-w-[1440px]${simpleMode ? " simple-mode" : ""}`}>
         <SummaryPanel
-          launches={props.launches.data?.launches ?? []}
-          weather={props.weather.data}
+          launches={props.launches}
+          weather={props.weather}
           timezone={props.displayTimezone}
-          omm={props.omm.data}
+          omm={props.omm}
           planets={planetReport}
           visibleIssPasses={visibleIssPasses}
           issLoading={issWorker.loading}
+          launchLoading={props.launchLoading}
+          ommLoading={props.ommLoading}
+          weatherLoading={props.weatherLoading}
+          refreshAll={props.refreshAll}
           now={now}
           simpleMode={simpleMode}
         />
 
+        {simpleMode ? (
+          <details className="simple-location-disclosure">
+            <summary className="simple-location-summary">
+              <span className="min-w-0">
+                <span className="eyebrow">Gözlem konumu</span>
+                <strong>{props.location.name}</strong>
+              </span>
+              <span className="simple-location-action">Konumu değiştir</span>
+            </summary>
+            <LocationPanel location={props.location} setLocation={props.setLocation} />
+          </details>
+        ) : (
+          <LocationPanel location={props.location} setLocation={props.setLocation} />
+        )}
+
         {!simpleMode && (
           <>
-            <LocationPanel location={props.location} setLocation={props.setLocation} />
             <section className="dashboard-grid">
               <LaunchesPanel
                 launches={props.launches}
@@ -105,7 +128,7 @@ export const Dashboard = memo(function Dashboard(props: Props) {
               />
               <IssPanel
                 omm={props.omm}
-                passes={issWorker.passes}
+                passes={upcomingIssPasses}
                 visiblePasses={visibleIssPasses}
                 passesLoading={issWorker.loading}
                 passesError={issWorker.error}
@@ -115,9 +138,11 @@ export const Dashboard = memo(function Dashboard(props: Props) {
                 timezone={props.displayTimezone}
               />
               <PlanetPanel
-                weather={props.weather.data}
+                weather={props.weather}
                 timezone={props.displayTimezone}
-                weatherLoading={props.weatherLoading || planetWorker.loading}
+                weatherLoading={props.weatherLoading}
+                onRetryWeather={props.refreshWeather}
+                planetError={planetWorker.error}
                 report={planetReport}
                 now={now}
               />

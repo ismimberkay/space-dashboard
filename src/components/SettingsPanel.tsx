@@ -3,7 +3,10 @@ import type { IssPass, ThemePreference } from "@/types";
 import { glossary } from "@/content/glossary";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { usePreferences } from "@/context/PreferencesContext";
+import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIssNotifications, type NotificationPermissionState } from "@/hooks/useIssNotifications";
+import { isBooleanPreference } from "@/context/preferences";
+import { isIssNotificationLeadMinutes, issNotificationLeadMinutes } from "@/utils/notificationPreferences";
 import { InstrumentPanel } from "./InstrumentPanel";
 import { InfoTooltip } from "./InfoTooltip";
 import { LiteSwitch } from "./LiteSwitch";
@@ -13,23 +16,37 @@ interface Props {
   timezone: string;
 }
 
-export function notificationStatusText(permission: NotificationPermissionState): string {
-  switch (permission) {
-    case "granted":
-      return "Bildirim açık. Bir sonraki görünür geçişten 10 dakika önce haber verilir.";
-    case "denied":
-      return "Bildirim engellendi. Tarayıcı site ayarlarından izin verebilirsiniz.";
-    case "unsupported":
-      return "Bu tarayıcı bildirim desteklemiyor.";
-    default:
-      return "Bildirim kapalı. İzin verirseniz geçiş öncesi hatırlatılır.";
+export function notificationStatusText(
+  permission: NotificationPermissionState,
+  enabled: boolean,
+  leadMinutes: number
+): string {
+  if (permission === "unsupported") {
+    return "Bu tarayıcı bildirim desteklemiyor.";
   }
+  if (permission === "denied") {
+    return "Bildirim izni tarayıcı ayarlarında engelli. İzni tarayıcı site ayarlarından açabilirsiniz.";
+  }
+  if (!enabled) {
+    return "Uygulama içi ISS bildirimleri kapalı.";
+  }
+  if (permission !== "granted") {
+    return "Bildirim izni verilmedi; uygulama içi ISS bildirimleri kapalı kaldı.";
+  }
+  return `Etkin. Görünür ISS geçişinden ${leadMinutes} dakika önce bildirim gönderilir.`;
+}
+
+export function isNotificationPermissionGranted(permission: NotificationPermissionState): boolean {
+  return permission === "granted";
+}
+
+export function notificationLeadValue(value: string): number | null {
+  const parsed = Number(value);
+  return isIssNotificationLeadMinutes(parsed) ? parsed : null;
 }
 
 export const SettingsPanel = memo(function SettingsPanel({ visibleIssPasses, timezone }: Props) {
   const {
-    simpleMode,
-    setSimpleMode,
     themePreference,
     setThemePreference,
     nightVision,
@@ -37,8 +54,36 @@ export const SettingsPanel = memo(function SettingsPanel({ visibleIssPasses, tim
     deepSeekApiKey,
     setDeepSeekApiKey
   } = usePreferences();
+  const [notificationsEnabled, setNotificationsEnabled] = useLocalStorage<boolean>(
+    "space-dashboard.issNotificationsEnabled",
+    false,
+    isBooleanPreference
+  );
+  const [notificationLeadMinutes, setNotificationLeadMinutes] = useLocalStorage<number>(
+    "space-dashboard.issNotificationLeadMinutes",
+    10,
+    isIssNotificationLeadMinutes
+  );
   const chatReady = deepSeekApiKey.trim().length > 0;
-  const { permission, requestPermission } = useIssNotifications(visibleIssPasses, timezone);
+  const { permission, requestPermission } = useIssNotifications(
+    visibleIssPasses,
+    timezone,
+    notificationsEnabled,
+    notificationLeadMinutes
+  );
+
+  const toggleNotifications = async (enabled: boolean) => {
+    if (!enabled) {
+      setNotificationsEnabled(false);
+      return;
+    }
+    if (permission === "granted") {
+      setNotificationsEnabled(true);
+      return;
+    }
+    const nextPermission = await requestPermission();
+    setNotificationsEnabled(isNotificationPermissionGranted(nextPermission));
+  };
 
   return (
     <InstrumentPanel className="settings-panel" aria-labelledby="settings-title">
@@ -50,14 +95,6 @@ export const SettingsPanel = memo(function SettingsPanel({ visibleIssPasses, tim
       </div>
 
       <div className="settings-grid">
-        <div className="settings-block">
-          <div className="settings-row">
-            <LiteSwitch label="Basit mod" checked={simpleMode} onChange={setSimpleMode} />
-            <InfoTooltip content="Basit mod yalnızca en yakın fırlatma, ISS var/yok, bulut ve görülebilecek gezegen sayısını gösterir; teknik grafikler ve tablolar gizlenir." />
-          </div>
-          <p className="muted text-sm">Detaylı astronomi tablolarını gizleyip hızlı özet görünümüne geçer.</p>
-        </div>
-
         <div className="settings-block">
           <label className="field-label">
             <span>Tema</span>
@@ -79,10 +116,30 @@ export const SettingsPanel = memo(function SettingsPanel({ visibleIssPasses, tim
             <span className="muted text-sm">ISS geçiş bildirimi</span>
             <InfoTooltip content={glossary.issNotification} />
           </div>
-          <p className="muted text-sm">{notificationStatusText(permission)}</p>
-          {permission === "default" && (
-            <GlassButton size="sm" onClick={() => { void requestPermission(); }}>Bildirime izin ver</GlassButton>
-          )}
+          <LiteSwitch
+            label="ISS bildirimlerini etkinleştir"
+            checked={notificationsEnabled}
+            disabled={permission === "unsupported"}
+            onChange={enabled => { void toggleNotifications(enabled); }}
+          />
+          <label className="field-label mt-2">
+            <span>Geçişten ne kadar önce?</span>
+            <select
+              className="glass-select-native"
+              value={notificationLeadMinutes}
+              onChange={event => {
+                const lead = notificationLeadValue(event.target.value);
+                if (lead !== null) setNotificationLeadMinutes(lead);
+              }}
+            >
+              {issNotificationLeadMinutes.map(minutes => (
+                <option key={minutes} value={minutes}>{minutes} dakika</option>
+              ))}
+            </select>
+          </label>
+          <p className="muted mb-0 mt-2 text-sm">
+            {notificationStatusText(permission, notificationsEnabled, notificationLeadMinutes)}
+          </p>
         </div>
 
         <div className="settings-block settings-api-block">
@@ -98,7 +155,7 @@ export const SettingsPanel = memo(function SettingsPanel({ visibleIssPasses, tim
             />
           </label>
           <p className="muted text-sm">
-            Anahtar yalnızca bu sekmenin sessionStorage alanında şifresiz tutulur ve sekme kapanınca silinir. Bu cihaz ortak kullanılıyorsa anahtarı girmeyin.
+            Anahtar yalnızca bu sayfa açıkken bellekte tutulur; sayfa yenilenince veya sekme kapanınca silinir. Bu cihaz ortak kullanılıyorsa anahtarı girmeyin.
           </p>
           <div className="settings-row mt-2">
             <span className={chatReady ? "status-pill good" : "status-pill low"}>
