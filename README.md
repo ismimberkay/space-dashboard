@@ -1,21 +1,106 @@
 # Space Dashboard
 
-A single-page space observation dashboard built with Vite, React, TypeScript, Tailwind CSS v4, and Liquid Glass UI. Displays upcoming rocket launches, visible ISS passes, and nighttime planet/Moon visibility for your selected location. No backend, database, or account is required; the optional chatbox uses your own DeepSeek API key.
+[![React + TypeScript](https://img.shields.io/badge/React%20%2B%20TypeScript-Vite%20%7C%20Tailwind%20v4-3178C6)](#design-system--performance)
+[![No Backend](https://img.shields.io/badge/Backend-Zero%20%2F%20Client--Only-2ea44f)](#caching--offline-behavior)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Requirements
+**A single-page space observation dashboard for upcoming rocket launches, visible ISS passes, nighttime planet/Moon visibility, and hourly sky conditions—all computed right in your browser.**
 
-- Node.js 22.12 or later
+Built with **React, TypeScript, Vite, Tailwind CSS v4, and Liquid Glass UI**, Space Dashboard needs **no backend, database, or account**. Orbital pass predictions run locally in a Web Worker using `satellite.js` and `Astronomy Engine`, with an optional BYOK DeepSeek chatbox.
+
+> **Quick Start:** Requires **Node.js 22.12+**. Clone the repo, run `npm install && npm run dev`, and open the local URL. Default location is Adana, Turkey.
+
+---
+
+## Quick Navigation
+
+**For Observers:** [Setup & Run](#setup--run) · [Features](#features) · [Data Sources](#data-sources) · [Caching & Offline Behavior](#caching--offline-behavior) · [Chatbox & Privacy](#chatbox--privacy)
+
+**For Developers:** [Design System & Performance](#design-system--performance) · [Scripts & Dev Options](#scripts--dev-options) · [Deployment & CORS](#deployment--cors) · [Directory Structure](#directory-structure) · [Known Limitations](#known-limitations) · [License](#license)
+
+---
+
+## Why This Dashboard?
+
+* **All-in-one night-sky view:** Rocket launches, 7-day visible ISS passes with polar sky charts, planet/Moon viewing windows, and hourly cloud cover in a single screen.
+* **Client-side orbital math:** ISS SGP4 propagation (`satellite.js`) and planetary ephemerides (`Astronomy Engine`) execute in Web Workers so the UI stays smooth and responsive.
+* **Field-ready ergonomics:** True-black night vision mode (dark red surfaces via CSS variables instead of global filters), UTC toggle, offline cache fallback, and a built-in 8-step guide.
+
+---
 
 ## Setup & Run
 
+**Requirement:** Node.js `22.12` or later.
+
 ```bash
+git clone https://github.com/ismimberkay/space-dashboard.git
+cd space-dashboard
 npm install
 npm run dev
 ```
 
-Open the local URL shown in the terminal. Default location is Adana, Turkey.
+Open the local URL shown in the terminal. Default location is **Adana, Turkey** (changeable in the Location panel).
 
-## Scripts
+---
+
+## Features
+
+| Area | Capability |
+| :--- | :--- |
+| **Rocket Launches** | Upcoming launches with live countdowns, provider/text filtering, and HTTPS webcast links (hides countdown when time precision is unknown). |
+| **ISS Pass Predictions** | 7-day visible passes computed in a Web Worker (≥ 10° elevation, Sun < −6°, ISS outside Earth's shadow) with live latitude, longitude, altitude, and velocity. |
+| **Polar Sky Chart** | Plots visible pass arcs (solid line) vs. shadowed arcs (dashed line) for quick sky orientation. |
+| **Planets & Moon** | Night window, planet/Moon visibility intervals, best viewing time, apparent magnitude, and equipment suggestions. |
+| **Hourly Sky Conditions** | Hourly cloud cover strip powered by Open-Meteo (with attribution shown in the UI). |
+| **Accessibility & Night Mode** | True-black + dark-red night vision mode, UTC toggle, keyboard navigation, screen reader labels, and an 8-step mobile-friendly usage guide. |
+| **Optional AI Chatbox** | BYOK DeepSeek chatbox with context from live dashboard data and optional DuckDuckGo / Wikipedia comparison mode. |
+
+---
+
+## Data Sources
+
+| Source | Data Provided | Cache TTL |
+| :--- | :--- | :--- |
+| **Launch Library 2** | Upcoming rocket launches & webcast links | 30 minutes |
+| **CelesTrak OMM JSON** | ISS orbital elements (`SGP4`) | Minimum 2 hours |
+| **Open-Meteo** | City search, timezone, elevation, hourly cloud cover | 1 hour |
+| **Astronomy Engine** | Sun, Moon, and planet positions | Computed locally |
+| **satellite.js** | SGP4 orbital propagation | Computed locally |
+
+> **Orbital Accuracy Guards:** Displays an accuracy warning if OMM orbital elements are > 3 days past epoch, and disables pass predictions if > 14 days old.
+
+---
+
+## Caching & Offline Behavior
+
+* All API responses are persisted in `localStorage` and read cache-first (weather cache keeps the last selected location only).
+* Launches (30 min), ISS elements (2 h), and weather (1 h) refresh automatically when their TTL expires; while fresh, manual refresh is disabled to avoid wasted requests.
+* Respects HTTP `429 Retry-After` with a visible countdown and no aggressive retries.
+* When offline, cached data stays visible with a stale-data banner; corrupted responses never overwrite valid cache entries.
+
+---
+
+## Chatbox & Privacy
+
+* Your DeepSeek API key stays **in memory only** while the tab is open and is cleared on reload or tab close.
+* Chatbox questions are sent to DeepSeek. Outside the weekday UTC windows `01:00–04:00` and `06:00–10:00`, comparison mode also queries DuckDuckGo Instant Answer and includes a fixed Wikipedia ISS summary as extra context (not independent verification).
+* Because the key remains client-side, a server-side proxy is required for strict production privacy.
+
+---
+
+## Design System & Performance
+
+* Built with **Tailwind CSS v4** (`@tailwindcss/vite`) and **Liquid Glass UI** components installed locally via the shadcn registry (`src/components/liquid-glass/`).
+* **Performance strategy:** WebGL2 Liquid Glass is reserved for a small set of primary buttons (`GlassButton`), while data panels, cards, inputs, switches, and dialogs use lightweight CSS glass surfaces (`InstrumentPanel`, `LiteSwitch`, `.glass-field`, `.glass-lite-dialog`).
+* Glass blur and transitions are automatically simplified on mobile viewports (`< 700px`) and when `prefers-reduced-motion` is enabled.
+
+```bash
+npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/liquid-glass.json
+```
+
+---
+
+## Scripts & Dev Options
 
 ```bash
 npm run typecheck
@@ -23,116 +108,54 @@ npm test
 npm run build
 ```
 
-## Chatbox & Privacy
+Launch Library 2 enforces an anonymous limit of ~15 requests/hour. To use the higher-limit dev endpoint during development (production builds always use the live endpoint):
 
-- The DeepSeek API key is kept in memory only while the page is open and is cleared when the page reloads or the tab closes.
-- Chatbox questions are sent to DeepSeek. Outside the weekday UTC windows 01:00–04:00 and 06:00–10:00, comparison mode also sends the question to DuckDuckGo Instant Answer and includes a fixed Wikipedia ISS summary.
-- These web summaries provide additional context for the site data and are not independent verification.
+* **macOS / Linux:** `VITE_USE_LL_DEV=true npm run dev`
+* **Windows PowerShell:** `$env:VITE_USE_LL_DEV="true"; npm run dev`
 
-## Design System & Performance
+---
 
-- Built with Tailwind CSS v4 (`@tailwindcss/vite`) and Liquid Glass UI components installed locally via the shadcn registry (`src/components/liquid-glass/`).
-- Performance strategy: WebGL2-based Liquid Glass is reserved for a small set of primary action buttons (`GlassButton`), while repeated data panels, cards, inputs, selects, switches, and dialogs use lightweight CSS glass surfaces (`InstrumentPanel`, `LiteSwitch`, `.glass-field`, `.glass-lite-dialog`).
-- Night vision mode uses theme variables with a true black background and dark red surfaces instead of a global CSS `filter`.
-- On mobile viewports (under 700px) and when `prefers-reduced-motion` is enabled, glass blur and transition effects are simplified.
-- To reinstall Liquid Glass components:
+## Deployment & CORS
 
-```bash
-npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/liquid-glass.json
-```
+<details>
+<summary><strong>CelesTrak CORS, Vercel CSP Headers & Security</strong></summary>
 
-## Development Server Option
+* **CelesTrak & CORS:** Fetched directly from the browser; during development, use the `/celestrak` proxy in `vite.config.ts`. For static production deployments, use a small CORS proxy/edge function, a same-domain reverse proxy rule, or a scheduled mirror of the OMM JSON file.
+* **Security Headers:** `vercel.json` defines CSP and security headers for root-domain deployment (for subdirectory deployment, set `base` in `vite.config.ts`). Production builds also embed a CSP meta tag in `index.html`; update `vercel.json` if `VITE_CELESTRAK_URL` or `VITE_USE_LL_DEV` changes external origins.
+* Image and webcast links are accepted over `https` only.
 
-Launch Library 2 has an anonymous rate limit of roughly 15 requests/hour. To use the higher-limit dev endpoint during development:
+</details>
 
-macOS / Linux:
-
-```bash
-VITE_USE_LL_DEV=true npm run dev
-```
-
-Windows PowerShell:
-
-```powershell
-$env:VITE_USE_LL_DEV="true"; npm run dev
-```
-
-Production builds always use the live endpoint.
-
-## Features
-
-- Upcoming launches with live countdown, provider/text filtering, and webcast links
-- Launches with unknown time precision hide the countdown
-- 7-day ISS pass predictions computed in a Web Worker
-- Visibility criteria: minimum 10° elevation, Sun below -6°, ISS outside Earth's shadow
-- Polar sky chart (solid line for visible arc, dashed line for shadowed arc)
-- Live ISS latitude, longitude, altitude, and velocity
-- Night window, planet and Moon observation intervals, best viewing time, magnitude, and equipment suggestions
-- Hourly cloud cover strip
-- Night vision mode, UTC toggle, keyboard navigation, and screen reader labels
-- Built-in 8-step mobile-friendly usage guide accessible from the top bar
-
-## Data Sources
-
-- **Launch Library 2:** upcoming launches (30-minute cache)
-- **CelesTrak OMM JSON:** ISS orbital elements (minimum 2-hour cache)
-- **Open-Meteo:** city search, timezone, elevation, and cloud cover (1-hour cache)
-- **Astronomy Engine:** Sun, Moon, and planet positions
-- **satellite.js:** SGP4 propagation
-
-Weather attribution ("Weather data by Open-Meteo.com") is displayed in the UI.
-
-## Caching & Offline Behavior
-
-- All sources are stored in `localStorage` and read from cache first.
-- The weather cache is kept only for the last selected location.
-- Launch data is cached for 30 minutes and ISS orbital data for 2 hours. Launches and ISS data refresh automatically when their TTL expires; weather refreshes hourly.
-- While cache is fresh, the refresh button is disabled and no new request is made.
-- On HTTP 429, `Retry-After` is respected with a visible countdown and no automatic retries.
-- When offline, cached data is shown with a stale-data banner.
-- Corrupted or invalid responses never overwrite a valid cache entry.
-
-## Orbital Accuracy
-
-- If orbital elements are more than 3 days past epoch, an accuracy warning is displayed.
-- If older than 14 days, pass predictions are disabled.
-
-## CelesTrak & CORS
-
-The app fetches CelesTrak directly from the browser. If blocked by CORS during development, the `/celestrak` proxy in `vite.config.ts` can be used.
-
-For static deployments, use one of the following:
-- A small proxy/edge function adding CORS headers
-- A reverse proxy rule under the same domain
-- A scheduled job mirroring the OMM JSON file to your own domain
-
-## Deployment & Security Headers
-
-- `vercel.json` defines CSP and security headers for deployment at the root domain; no `base` setting is required. For deployment under a subdirectory, set `base` in `vite.config.ts`.
-- Production builds also embed the CSP in `index.html` as a meta tag; the HTTP header takes precedence. If `VITE_CELESTRAK_URL` or `VITE_USE_LL_DEV` changes the external sources, update the `vercel.json` header manually.
-- Image and webcast links are accepted only over `https`.
-- The DeepSeek key remains client-side. A server-side proxy is required for full privacy.
-
-## Known Limitations
-
-- Earth's shadow check uses conical umbra/penumbra geometry. Only the full umbra counts as shadowed; atmospheric refraction and photometric brightness are not modeled.
-- Pass search scans in 30-second steps and refines boundaries to 1 second; very low passes may have second-level variance.
-- Planet sampling is 10-minute resolution.
-- Unit tests make no network requests and run against fixture OMM data.
-- Browser geolocation requires a secure context (`localhost` or `https`).
+---
 
 ## Directory Structure
 
+<details>
+<summary><strong>View Source Layout</strong></summary>
+
 ```text
-src/api        Data fetching, validation, and caching
-src/astro      Pass prediction, shadow test, and planet visibility
-src/components UI components, lightweight glass surfaces, and liquid-glass
-src/content    Usage guide content
-src/hooks      React hooks
-src/utils      Time, azimuth, theme, and formatting helpers
-src/workers    Web Worker for pass calculations
-src/test       Unit tests
+src/
+├── api/          # Data fetching, validation, and caching
+├── astro/        # Pass prediction, shadow test, and planet visibility
+├── components/   # Dashboard panels, lightweight glass surfaces, and liquid-glass
+├── content/      # Glossary and 8-step usage guide content
+├── context/      # Preferences state
+├── hooks/        # React hooks (workers, auto-refresh, notifications, storage)
+├── utils/        # Time, azimuth, theme, CSP, and formatting helpers
+├── workers/      # Web Workers for ISS pass and planet calculations
+└── test/         # Offline unit tests (fixture OMM data, zero network calls)
 ```
+
+</details>
+
+---
+
+## Known Limitations
+
+* Earth's shadow check uses conical umbra/penumbra geometry (full umbra counts as shadowed; atmospheric refraction and photometric brightness are not modeled).
+* Pass search scans in 30-second steps and refines boundaries to 1 second; very low passes may have second-level variance.
+* Planet visibility sampling runs at 10-minute resolution.
+* Browser geolocation requires a secure context (`localhost` or `https`).
 
 ## License
 
