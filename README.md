@@ -2,6 +2,7 @@
 
 [![React + TypeScript](https://img.shields.io/badge/React%20%2B%20TypeScript-Vite%20%7C%20Tailwind%20v4-3178C6)](#design-system--performance)
 [![No Backend](https://img.shields.io/badge/Backend-Zero%20%2F%20Client--Only-2ea44f)](#caching--offline-behavior)
+[![Version](https://img.shields.io/badge/Version-v1.0.0-blue)](https://github.com/ismimberkay/space-dashboard/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Live Demo:** [https://ismimberkay.github.io/space-dashboard/](https://ismimberkay.github.io/space-dashboard/)
@@ -50,7 +51,7 @@ Open the local URL shown in the terminal. Default location is **Adana, Turkey** 
 | Area | Capability |
 | :--- | :--- |
 | **Rocket Launches** | Upcoming launches with live countdowns, provider/text filtering, and HTTPS webcast links (hides countdown when time precision is unknown). |
-| **ISS Pass Predictions** | 7-day visible passes computed in a Web Worker (≥ 10° elevation, Sun < −6°, ISS outside Earth's shadow) with live latitude, longitude, altitude, and velocity. |
+| **ISS Pass Predictions** | 7-day visible passes computed in a Web Worker (≥ 10° elevation, Sun ≤ −6°, ISS outside Earth's shadow) with live latitude, longitude, altitude, and velocity. |
 | **Polar Sky Chart** | Plots visible pass arcs (solid line) vs. shadowed arcs (dashed line) for quick sky orientation. |
 | **Planets & Moon** | Night window, planet/Moon visibility intervals, best viewing time, apparent magnitude, and equipment suggestions. |
 | **Hourly Sky Conditions** | Hourly cloud cover strip powered by Open-Meteo (with attribution shown in the UI). |
@@ -114,6 +115,7 @@ Launch Library 2 enforces an anonymous limit of ~15 requests/hour. To use the hi
 
 * **macOS / Linux:** `VITE_USE_LL_DEV=true npm run dev`
 * **Windows PowerShell:** `$env:VITE_USE_LL_DEV="true"; npm run dev`
+* **Custom CelesTrak OMM URL (optional):** Set `VITE_CELESTRAK_URL` to override the default CelesTrak OMM JSON endpoint.
 
 ---
 
@@ -122,7 +124,7 @@ Launch Library 2 enforces an anonymous limit of ~15 requests/hour. To use the hi
 <details>
 <summary><strong>CelesTrak CORS, Vercel CSP Headers & Security</strong></summary>
 
-* **CelesTrak & CORS:** Fetched directly from the browser; during development, use the `/celestrak` proxy in `vite.config.ts`. For static production deployments, use a small CORS proxy/edge function, a same-domain reverse proxy rule, or a scheduled mirror of the OMM JSON file.
+* **CelesTrak & CORS:** Fetched directly from `celestrak.org` in static production deployments (CelesTrak serves `Access-Control-Allow-Origin: *`); during local development `vite.config.ts` also exposes a `/celestrak` proxy, and `VITE_CELESTRAK_URL` can point to a custom mirror or proxy if needed.
 * **Security Headers:** `vercel.json` defines CSP and security headers for root-domain deployment (for subdirectory deployment, set `base` in `vite.config.ts`). Production builds also embed a CSP meta tag in `index.html`; update `vercel.json` if `VITE_CELESTRAK_URL` or `VITE_USE_LL_DEV` changes external origins.
 * Image and webcast links are accepted over `https` only.
 
@@ -155,7 +157,7 @@ src/
 ## Known Limitations
 
 * Earth's shadow check uses conical umbra/penumbra geometry (full umbra counts as shadowed; atmospheric refraction and photometric brightness are not modeled).
-* Pass search scans in 30-second steps and refines boundaries to 1 second; very low passes may have second-level variance.
+* Pass search scans in 45-second coarse steps, refines pass boundaries to 1 second, and samples plotted sky paths at 30-second intervals; very low passes may have second-level variance.
 * Planet visibility sampling runs at 10-minute resolution.
 * Browser geolocation requires a secure context (`localhost` or `https`).
 
