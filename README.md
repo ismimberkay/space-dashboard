@@ -4,6 +4,8 @@
 [![No Backend](https://img.shields.io/badge/Backend-Zero%20%2F%20Client--Only-2ea44f)](#caching--offline-behavior)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+**Live Demo:** [https://ismimberkay.github.io/space-dashboard/](https://ismimberkay.github.io/space-dashboard/)
+
 **A single-page space observation dashboard for upcoming rocket launches, visible ISS passes, nighttime planet/Moon visibility, and hourly sky conditions—all computed right in your browser.**
 
 Built with **React, TypeScript, Vite, Tailwind CSS v4, and Liquid Glass UI**, Space Dashboard needs **no backend, database, or account**. Orbital pass predictions run locally in a Web Worker using `satellite.js` and `Astronomy Engine`, with an optional BYOK DeepSeek chatbox.

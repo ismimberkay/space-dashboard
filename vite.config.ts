@@ -15,13 +15,14 @@ function cspPlugin(contentSecurityPolicy: string): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   const contentSecurityPolicy = buildContentSecurityPolicy({
     llDev: env.VITE_USE_LL_DEV === "true",
     celestrakUrl: env.VITE_CELESTRAK_URL
   });
   return {
+    base: command === "build" ? "./" : "/",
     plugins: [react(), tailwindcss(), cspPlugin(contentSecurityPolicy)],
     resolve: {
       alias: {
