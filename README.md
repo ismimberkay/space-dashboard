@@ -5,6 +5,11 @@
 [![Version](https://img.shields.io/badge/Version-v1.0.0-blue)](https://github.com/ismimberkay/space-dashboard/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+<p align="center">
+  <a href="https://berkaymanci.cloud/"><img src="https://img.shields.io/badge/WEB-berkaymanci.cloud-0F172A?style=for-the-badge&labelColor=1E293B" alt="berkaymanci.cloud" /></a>
+  <a href="mailto:contact@berkaymanci.cloud"><img src="https://img.shields.io/badge/MAIL-contact%40berkaymanci.cloud-2563EB?style=for-the-badge&labelColor=1E293B" alt="contact@berkaymanci.cloud" /></a>
+</p>
+
 **Live Demo:** [https://ismimberkay.github.io/space-dashboard/](https://ismimberkay.github.io/space-dashboard/)
 
 > [!NOTE]
@@ -167,7 +172,3 @@ src/
 ## License
 
 MIT — see [LICENSE](LICENSE).
-
----
-
-[berkaymanci.cloud](https://berkaymanci.cloud/)
